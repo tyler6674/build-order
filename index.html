@@ -551,6 +551,7 @@ $('#stepList').onclick = e => { const li = e.target.closest('li'); if (li) goTo(
 
 function goTo(i, reason) {
   const b = curBuild(); if (!b) return;
+  if (!String(reason || '').startsWith('bought for')) coach.lastSpend = null;   // you moved the list yourself: nothing to undo
   i = Math.max(0, Math.min(b.steps.length, i));
   for (const k of [...coach.extra]) if (k < i) coach.extra.delete(k);
   while (coach.extra.has(i)) { coach.extra.delete(i); i++; }   // skip steps already built early
@@ -707,7 +708,7 @@ function fitsExactly(st, d, live) {
     if (!live[k]) continue;   // e.g. Power not found yet: judge on Requisition alone
     const got = d[k] || 0, need = c[k];
     if (need) {
-      if (k === 'power' && got < need * 0.5) { err += 0.1; continue; }   // Power drop not seen (misread / arrived late): don't block, just count it as a weaker match
+      if (k === 'power' && got < need * 0.5) { if (need >= 10 && live.powerSure) return null; err += 0.1; continue; }   // Power drop not seen (misread / arrived late): don't block, just count it as a weaker match
       if (got < need * 0.75 - 4 || got > need * 1.25 + 12) return null; err += Math.abs(got - need) / need; used++;
     }
     else { if (got >= (k === 'power' ? 8 : 25)) return null; err += got / (k === 'power' ? 10 : 50); }   // it dropped but this item doesn't cost it
@@ -718,9 +719,20 @@ function onSpend(drops) {
   if (!coach.pend) { coach.pend = {req: 0, power: 0}; sleep(2500).then(settleSpend); }
   for (const k in drops) coach.pend[k] += drops[k];
 }
+function bounceBack(k, rise) {
+  // a pending spend of about this size never happened
+  if (coach.pend && coach.pend[k] && rise >= coach.pend[k] * 0.6) { coach.pend[k] = 0; log(`🙈 Ignored a misread (${k} jumped back up)`); return; }
+  const L = coach.lastSpend;
+  if (L && performance.now() - L.at < 15000 && L.drops[k] && rise >= L.drops[k] * 0.6 && rise <= L.drops[k] * 1.6 + 60) {
+    coach.idx = L.idx; coach.extra = L.extra; coach.lastSpend = null;
+    log(`↩ Undid the last tick: ${k === 'power' ? 'Power' : 'Requisition'} jumped back up, so that "purchase" was a misread`);
+    renderCoach();
+  }
+}
 function settleSpend() {
   const drops = coach.pend; coach.pend = null; if (!drops) return;
   for (const k of ['req', 'power']) if (!drops[k]) delete drops[k];
+  if (!Object.keys(drops).length) return;   // the drop turned out to be a misread
   const desc = Object.entries(drops).map(([k, v]) => `${v} ${k}`).join(' + ');
   log(`💸 Spent ${desc}`);
   if (!coach.running) { startCoach(); log('Purchase seen while paused: timer resumed'); }
@@ -728,8 +740,8 @@ function settleSpend() {
   const open = k => k >= coach.idx && !coach.extra.has(k) && b.steps[k];
   if (!b.steps.some(hasCost)) return legacySpend(b, drops, desc);
   // look at the next few paid steps
-  const cands = []; for (let k = coach.idx; k < b.steps.length && cands.length < 8; k++) if (open(k) && hasCost(b.steps[k]) && b.steps[k].advance !== 'manual') cands.push(k);
-  const live = {req: reading('req'), power: reading('power')};
+  const cands = []; for (let k = coach.idx; k < b.steps.length && cands.length < 5; k++) if (open(k) && hasCost(b.steps[k]) && b.steps[k].advance !== 'manual') cands.push(k);
+  const live = {req: reading('req'), power: reading('power'), powerSure: reading('power') && !!settings.manual.power};   // a box you drew is trusted
   const hits = [];
   let rem = {...drops};
   // 1) one purchase that matches the drop exactly (closest match wins, earlier steps on a tie)
@@ -739,13 +751,17 @@ function settleSpend() {
   else {
     // 2) several things bought between two reads: take steps in order while the money covers them
     for (const k of cands) {
-      const c = costOf(b.steps[k]); if (!live.power || !(rem.power > 0)) c.power = 0; if (!live.req) c.req = 0;
+      const c = costOf(b.steps[k]);
+      if (live.powerSure && c.power >= 10 && !((rem.power || 0) >= c.power * 0.5)) continue;   // costs Power but Power didn't drop
+      if (!live.power || !(rem.power > 0)) c.power = 0; if (!live.req) c.req = 0;
       if (!c.req && !c.power) continue;
+      if (hits.length >= 2) break;   // more than two buys in one read gap is almost always a misread
       if ((rem.req || 0) >= c.req * 0.85 && (rem.power || 0) >= c.power * 0.85) { hits.push(k); rem.req = (rem.req || 0) - c.req; rem.power = (rem.power || 0) - c.power; }
       if ((rem.req || 0) < settings.spendThreshold && (rem.power || 0) < 8) break;
     }
     if (!hits.length || (rem.req || 0) > settings.spendThreshold * 3) { log(`…${desc} doesn't match anything coming up (reinforcing or an extra unit?), list unchanged`); return; }
   }
+  coach.lastSpend = {at: performance.now(), drops, idx: coach.idx, extra: new Set(coach.extra)};
   for (const k of hits) {
     const st = b.steps[k];
     // steps before it that are free (research, free actions) count as done once you've moved past them
@@ -886,12 +902,15 @@ async function ocrLoop() {
       if (a == null || b == null) continue;
       const dt = Math.max(0, ((ocr.at[k] || 0) - (tBefore[k] || 0)) / 1000), diff = a - b;
       if (diff < 0) {   // income: learn how fast this resource rises
-        if (dt > 0.2 && -diff < 150) { const r = -diff / dt; ocr.rate[k] = ocr.rate[k] == null ? r : ocr.rate[k] * 0.8 + r * 0.2; }
+        const rise = -diff, normal = Math.max(k === 'power' ? 25 : 120, (ocr.rate[k] || 0) * dt * 3 + 30);
+        if (rise > normal) { bounceBack(k, rise); continue; }   // jumped up far faster than income: the earlier low number was a misread
+        if (dt > 0.2 && rise < 150) { const r = rise / dt; ocr.rate[k] = ocr.rate[k] == null ? r : ocr.rate[k] * 0.8 + r * 0.2; }
         continue;
       }
       // the drop we see is smaller than the price by the income earned between the two reads
       const spent = diff > 0 ? Math.round(diff + Math.min(60, (ocr.rate[k] || 0) * dt)) : 0;
-      if (spent >= (k === 'power' ? 3 : settings.spendThreshold) && diff < 5000) drops[k] = spent;
+      if (spent > (k === 'power' ? 200 : 1400) || (b > 0 && a / b >= 5 && a >= 100)) { log(`🙈 Ignored a misread (${k === 'power' ? 'Power' : 'Requisition'} ${a} → ${b})`); continue; }   // no single purchase is that big
+      if (spent >= (k === 'power' ? 3 : settings.spendThreshold)) drops[k] = spent;
     }
     if (Object.keys(drops).length) onSpend(drops);
     await sleep(Math.max(60, settings.interval - (performance.now() - t0)));
