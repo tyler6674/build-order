@@ -1,4 +1,4 @@
-# Dawn of War — Build Order Coach
+# Build Order
 
 A browser-based build order coach for Warhammer 40,000: Dawn of War.
 
