@@ -337,7 +337,7 @@ const PRESETS = [
     RES('3:45','Start the next Tier upgrade','',{adv:'manual'}),
    ]},
   {id:'p-sm-chaplain-dow4', preset:true, name:'Chaplain Meta Build (DoW IV)', faction:'Space Marines', matchup:'2v2 · with Ork ally', author:'Template',
-   notes:`Steps without a time move on when you spend resources (live reading on) or when you press Done. Free actions are skipped automatically when your next purchase is detected.
+   notes:`HOW IT TRACKS: each step has its cost (from community wikis, patch 1.0.x — edit if a patch changes them). When your Requisition/Power drops by a step's cost, that step is ticked off, even if you build things out of order. Research only costs time, so research steps tick off once you buy the next thing after them.
 
 PRIORITY RESEARCH: Enhanced Physiology → Take and Hold → Burning Hatred → Not One Backwards Step → Battle Drill Recall → Reinforced Bulwarks → Armoured Wrath
 
@@ -351,36 +351,36 @@ STRATEGY: Keep Intercessors spread out and preserve veteran squads. Use Bladegua
    steps:[
     ACT(null,'Select Chaplain Ezrael as commander','Early game: do this in the lobby, before the match starts.'),
     ACT(null,'Infiltrators: capture resources','Early game: send your starting Infiltrators out right away.'),
-    S(null,'Train 1 more Infiltrator squad','Early game'),
-    BLD(null,'Secure Power Nodes and build Generators','Early game',{cat:'economy'}),
-    BLD(null,'Build Chapel Barracks','Early game'),
-    RES(null,'Research Enhanced Physiology','Early game: top priority research.'),
-    S(null,'Train Intercessor squad #1','Early game'),
-    S(null,'Train Intercessor squad #2','Early game'),
-    RES(null,'Equip Auxiliary Grenade Launchers','Early game: on the Intercessors.'),
-    BLD(null,'Build Auspex Shrines on secured resource points','Early game',{cat:'economy'}),
-    S(null,'Train Intercessor squad #3','Mid game: a 4th is optional.'),
-    S(null,'Recruit Chaplain','Mid game'),
-    RES(null,'Chaplain upgrade: Litany of Faith','Mid game'),
-    BLD(null,'Build Strategium','Mid game'),
-    BLD(null,'Build Sanctum','Mid game'),
-    S(null,'Train Bladeguard Veteran squad','Mid game: use them to intercept melee infantry.'),
-    RES(null,'Research Burning Hatred','Mid game'),
-    RES(null,'Chaplain upgrade: Catechism of Fire','Mid game'),
-    RES(null,'Intercessors: Stalker Bolt Rifles','Mid game'),
-    BLD(null,'Build Armoury','Mid game'),
-    RES(null,'Purchase Heavy Armour Attachment','Late game'),
-    S(null,'Produce Gladiator Reaper','Late game: anti-infantry.'),
-    S(null,'Produce second Gladiator','Late game: this one becomes the Valiant.'),
-    RES(null,'Upgrade second Gladiator to Valiant','Late game: anti-vehicle.'),
-    S(null,'Produce Repulsor Executioner','Late game'),
-    BLD(null,'Deploy Hammerfall Bunkers at contested resource points','Late game'),
-    RES(null,'Research Take and Hold','Late game: keep research running.'),
-    RES(null,'Research Not One Backwards Step','Late game'),
-    RES(null,'Research Battle Drill Recall','Late game'),
-    RES(null,'Research Reinforced Bulwarks','Late game'),
-    RES(null,'Research Armoured Wrath','Late game'),
-    S(null,'Optional: train Outriders','Late game: then keep infantry and vehicle research going.',{adv:'manual'}),
+    S(null,'Train 1 more Infiltrator squad','Early game',{req:350}),
+    BLD(null,'Secure a Power Node and build a Power Generator','Early game',{cat:'economy',req:150}),
+    BLD(null,'Build Chapel Barracks','Early game',{req:200}),
+    RES(null,'Research Enhanced Physiology','Early game: top priority. Research only takes time (Chapel Barracks).'),
+    S(null,'Train Intercessor squad #1','Early game',{req:400}),
+    S(null,'Train Intercessor squad #2','Early game',{req:400}),
+    RES(null,'Equip Auxiliary Grenade Launchers','Early game: on the Intercessors (30 req + 5 power per squad).',{req:30,power:5}),
+    BLD(null,'Build Auspex Shrines on secured resource points','Early game: Auspex Shrine I, one per Requisition point.',{cat:'economy',req:50,power:15}),
+    S(null,'Train Intercessor squad #3','Mid game: a 4th is optional.',{req:400}),
+    S(null,'Recruit Chaplain (Chapter Keep)','Mid game',{req:550,power:40}),
+    RES(null,'Chaplain wargear: Litany of Faith','Mid game',{req:50,power:20}),
+    BLD(null,'Build Strategium','Mid game',{req:100,power:5}),
+    BLD(null,'Build Sanctum','Mid game',{req:400,power:25}),
+    S(null,'Train Bladeguard Veteran squad (Sanctum)','Mid game: use them to intercept melee infantry.',{req:500,power:20}),
+    RES(null,'Research Burning Hatred (Sanctum)','Mid game: research only takes time.'),
+    RES(null,'Chaplain wargear: Catechism of Fire','Mid game',{req:130,power:10}),
+    RES(null,'Intercessors: Stalker Bolt Rifles','Mid game',{req:90}),
+    BLD(null,'Build Armoury','Mid game',{req:400,power:45}),
+    RES(null,'Purchase Heavy Armour Attachment (Armoury)','Late game',{req:350,power:40}),
+    S(null,'Produce Gladiator Reaper','Late game: anti-infantry.',{req:600,power:65}),
+    S(null,'Produce second Gladiator','Late game: this one becomes the Valiant.',{req:600,power:65}),
+    RES(null,'Upgrade second Gladiator to Valiant','Late game: anti-vehicle.',{req:100,power:20}),
+    S(null,'Produce Repulsor Executioner','Late game',{req:700,power:85}),
+    BLD(null,'Deploy Hammerfall Bunkers at contested resource points','Late game',{req:450,power:80}),
+    RES(null,'Research Take and Hold (Chapel Barracks)','Late game: research only takes time.'),
+    RES(null,'Research Not One Backwards Step (Strategium)','Late game'),
+    RES(null,'Research Battle Drill Recall (Strategium)','Late game'),
+    RES(null,'Research Reinforced Bulwarks (Armoury)','Late game'),
+    RES(null,'Research Armoured Wrath (Armoury)','Late game'),
+    S(null,'Optional: train Outriders (Armoury)','Late game: then keep infantry and vehicle research going.',{req:450,power:15}),
    ]},
   {id:'p-csm-std', preset:true, name:'Cultist Cap → Marine Core', faction:'Chaos Space Marines', matchup:'1v1 · Any', author:'Template',
    notes:'Cheap Cultists grab the map early, then Chaos Space Marines hold it.',
@@ -474,9 +474,10 @@ STRATEGY: Keep Intercessors spread out and preserve veteran squads. Use Bladegua
 const LS = {builds:'dowbo.builds.v1', settings:'dowbo.settings.v1', active:'dowbo.active.v1'};
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn('Could not save', e); if (!store.warned) { store.warned = true; setTimeout(() => toast('⚠ This browser blocked saving. Export your builds to keep them.'), 0); } } };
-const DEFAULTS = {regions:{}, invert:true, threshold:'auto', scale:3, interval:600, spendThreshold:30, lead:3, autoStart:true, voice:true, afford:true, timerAutoAdvance:true, chime:true};
+const DEFAULTS = {regions:{}, invert:true, threshold:'auto', scale:3, interval:600, spendThreshold:20, lead:3, autoStart:true, voice:true, afford:true, timerAutoAdvance:true, chime:true};
 let customBuilds = load(LS.builds, []);
 let settings = Object.assign(structuredClone(DEFAULTS), load(LS.settings, {}));
+if (settings.spendThreshold === 30) settings.spendThreshold = 20;   // old default
 const saveSettings = () => store(LS.settings, settings);
 const saveBuilds = () => store(LS.builds, customBuilds);
 const allBuilds = () => [...PRESETS, ...customBuilds];
@@ -493,7 +494,7 @@ function showTab(name) {
 $$('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
 /* ============ COACH ============ */
-const coach = {buildId: load(LS.active, PRESETS[0].id), idx: 0, running: false, startedAt: 0, acc: 0, affordSaid: false, lastAdv: {t: 0, res: []}};
+const coach = {buildId: load(LS.active, PRESETS[0].id), idx: 0, extra: new Set(), pend: null, running: false, startedAt: 0, acc: 0, affordSaid: false, lastAdv: {t: 0, res: []}};
 if (!getBuild(coach.buildId)) coach.buildId = PRESETS[0].id;
 const curBuild = () => getBuild(coach.buildId);
 const elapsed = () => coach.acc + (coach.running ? (performance.now() - coach.startedAt) / 1000 : 0);
@@ -533,16 +534,17 @@ function renderCoach() {
       <div class="timing" id="timing"></div>
       <div class="afford" id="afford"></div>`;
   }
-  $('#upNext').innerHTML = steps.slice(i + 1, i + 5).map(n =>
+  $('#upNext').innerHTML = steps.map((n, k) => ({n, k})).filter(o => o.k > i && !coach.extra.has(o.k)).slice(0, 4).map(({n}) =>
     `<div class="item"><span class="t">${fmt(n.time)}</span><span>${esc(n.text)}${n.detail ? `<div class="muted" style="font-size:12px">${esc(n.detail)}</div>` : ''}</span></div>`
   ).join('') || '<div class="muted">Nothing left — finish strong.</div>';
   $('#stepList').innerHTML = steps.map((n, k) =>
-    `<li data-i="${k}" class="${k < i ? 'done' : k === i ? 'cur' : ''}"><span class="n">${k + 1}</span><span class="t">${fmt(n.time)}</span><span>${esc(n.text)}</span></li>`
+    `<li data-i="${k}" class="${k < i || coach.extra.has(k) ? 'done' : k === i ? 'cur' : ''}"><span class="n">${k + 1}</span><span class="t">${fmt(n.time)}</span><span>${esc(n.text)}</span></li>`
   ).join('');
   $('#notesCard').hidden = !b.notes; $('#buildNotes').textContent = b.notes || '';
   const cur = $('#stepList li.cur'); if (cur) cur.scrollIntoView({block: 'nearest'});
-  $('#progressTxt').textContent = `${Math.min(i, steps.length)} / ${steps.length}`;
-  $('#progressBar').style.width = (steps.length ? Math.min(i, steps.length) / steps.length * 100 : 0) + '%';
+  const doneN = Math.min(i, steps.length) + [...coach.extra].filter(k => k > i).length;
+  $('#progressTxt').textContent = `${doneN} / ${steps.length}`;
+  $('#progressBar').style.width = (steps.length ? doneN / steps.length * 100 : 0) + '%';
   $('#btnPrev').disabled = i === 0;
   $('#btnNext').disabled = i >= steps.length;
   updateLiveBits();
@@ -552,7 +554,9 @@ $('#stepList').onclick = e => { const li = e.target.closest('li'); if (li) goTo(
 function goTo(i, reason) {
   const b = curBuild(); if (!b) return;
   i = Math.max(0, Math.min(b.steps.length, i));
-  if (i === coach.idx) return;
+  for (const k of [...coach.extra]) if (k < i) coach.extra.delete(k);
+  while (coach.extra.has(i)) { coach.extra.delete(i); i++; }   // skip steps already built early
+  if (i === coach.idx) { renderCoach(); return; }
   coach.idx = i; coach.affordSaid = false;
   renderCoach();
   const s = b.steps[i];
@@ -572,7 +576,7 @@ function startCoach() {
 }
 function pauseCoach() { if (!coach.running) return; coach.acc = elapsed(); coach.running = false; $('#btnStart').textContent = '▶ Resume'; log('Timer paused'); }
 function resetCoach(silent) {
-  coach.running = false; coach.acc = 0; coach.idx = 0; coach.affordSaid = false; ocr.autoStarted = false;
+  coach.running = false; coach.acc = 0; coach.idx = 0; coach.extra.clear(); coach.affordSaid = false; ocr.autoStarted = false;
   $('#btnStart').textContent = '▶ Start'; renderCoach(); if (!silent) log('Reset');
 }
 $('#btnStart').onclick = () => coach.running ? pauseCoach() : startCoach();
@@ -677,36 +681,65 @@ function updateLiveBits() {
 }
 (async () => { for (;;) { await sleep(200); try { tick(); } catch (e) { console.error(e); } } })();
 
-/* spend detection → auto advance */
+/* spend detection → auto advance
+   Req and Power drops seen within ~1 s are added together, then compared with the costs of upcoming steps.
+   A drop that matches a step's cost crosses off THAT step, even if it is further down the list. */
+const costOf = st => ({req: +st.req || 0, power: +st.power || 0});
+const hasCost = st => !!(st && (+st.req || +st.power));
+const isFree = st => st && !hasCost(st) && st.advance !== 'manual';   // research (time only) and free actions
+function fitsExactly(st, d) {
+  const c = costOf(st); if (!c.req && !c.power) return null;
+  let err = 0;
+  for (const k of ['req', 'power']) {
+    const got = d[k] || 0, need = c[k];
+    if (need) { if (got < need * 0.8 || got > need * 1.2 + 12) return null; err += Math.abs(got - need) / need; }
+    else if (got >= 8) return null;
+  }
+  return err;
+}
 function onSpend(drops) {
+  if (!coach.pend) { coach.pend = {req: 0, power: 0}; sleep(1100).then(settleSpend); }
+  for (const k in drops) coach.pend[k] += drops[k];
+}
+function settleSpend() {
+  const drops = coach.pend; coach.pend = null;
+  for (const k of ['req', 'power']) if (!drops[k]) delete drops[k];
   const desc = Object.entries(drops).map(([k, v]) => `${v} ${k}`).join(' + ');
-  const now = performance.now();
-  const keys = Object.keys(drops);
-  // a research/build that costs req AND power can show up as two drops a moment apart, so count it once
-  if (now - coach.lastAdv.t < 1500 && keys.every(k => coach.lastAdv.res.includes(k))) { log(`Spent ${desc} (counted with the last step)`); return; }
   log(`💸 Spent ${desc}`);
   if (!coach.running) { startCoach(); log('Purchase seen while paused: timer resumed'); }
   const b = curBuild(); if (!b) return;
-  let j = coach.idx;
-  while (j < b.steps.length && j < coach.idx + 2 && b.steps[j].advance === 'time') j++;   // skip over free "time" steps
-  if (!b.steps[j] || b.steps[j].advance !== 'auto') return;
-  const remaining = {...drops}; let advanced = 0, expectRes = new Set();
-  while (j < b.steps.length && b.steps[j].advance === 'auto') {
-    const st = b.steps[j];
-    const costKeys = ['req', 'power'].filter(k => st[k]);
-    if (costKeys.length) {
-      const fits = costKeys.every(k => (remaining[k] || 0) >= st[k] * (advanced ? 0.6 : 0.5));
-      if (!fits) { if (!advanced) { log('…spend too small for this step (reinforcing?), not advancing'); return; } break; }
-      costKeys.forEach(k => { remaining[k] -= st[k]; expectRes.add(k); });
-      ['req', 'power'].filter(k => !costKeys.includes(k)).forEach(k => expectRes.add(k)); // ignore the other resource ticking down right after
-    } else {
-      if (advanced) break;
-      keys.forEach(k => remaining[k] = 0);
-      ['req', 'power'].forEach(k => expectRes.add(k));
+  const open = k => k >= coach.idx && !coach.extra.has(k) && b.steps[k];
+  if (!b.steps.some(hasCost)) return legacySpend(b, drops, desc);
+  // look at the next few paid steps
+  const cands = []; for (let k = coach.idx; k < b.steps.length && cands.length < 8; k++) if (open(k) && hasCost(b.steps[k]) && b.steps[k].advance !== 'manual') cands.push(k);
+  const hits = [];
+  let rem = {...drops};
+  // 1) one purchase that matches the drop exactly (closest match wins, earlier steps on a tie)
+  let best = null;
+  for (const k of cands) { const e = fitsExactly(b.steps[k], rem); if (e != null && (best == null || e < best.e - 0.02)) best = {k, e}; }
+  if (best) hits.push(best.k);
+  else {
+    // 2) several things bought between two reads: take steps in order while the money covers them
+    for (const k of cands) {
+      const c = costOf(b.steps[k]);
+      if ((rem.req || 0) >= c.req * 0.85 && (rem.power || 0) >= c.power * 0.85) { hits.push(k); rem.req = (rem.req || 0) - c.req; rem.power = (rem.power || 0) - c.power; }
+      if ((rem.req || 0) < settings.spendThreshold && (rem.power || 0) < 8) break;
     }
-    j++; advanced++;
+    if (!hits.length || (rem.req || 0) > settings.spendThreshold * 3) { log(`…${desc} doesn't match anything coming up (reinforcing or an extra unit?), list unchanged`); return; }
   }
-  if (advanced) { coach.lastAdv = {t: now, res: [...expectRes]}; goTo(j, `detected ${desc} spent`); }
+  for (const k of hits) {
+    const st = b.steps[k];
+    // steps before it that are free (research, free actions) count as done once you've moved past them
+    let first = coach.idx; while (first < b.steps.length && (coach.extra.has(first) || isFree(b.steps[first]))) first++;
+    if (k <= first) goTo(k + 1, `bought for ${desc}`);
+    else { coach.extra.add(k); log(`✓ Built early: <b>${esc(st.text)}</b> (${desc})`); renderCoach(); }
+  }
+}
+function legacySpend(b, drops, desc) {   // builds without costs: any purchase completes the next step
+  let j = coach.idx;
+  while (j < b.steps.length && j < coach.idx + 2 && b.steps[j].advance === 'time') j++;
+  if (!b.steps[j] || b.steps[j].advance !== 'auto') return;
+  goTo(j + 1, `detected ${desc} spent`);
 }
 
 /* ============ SCREEN READING (OCR) ============ */
@@ -753,7 +786,7 @@ async function ensureWorker() {
   for (let k = 0; k < 50 && !window.Tesseract; k++) await sleep(200);
   if (!window.Tesseract) { $('#ocrStatus').textContent = '⚠ Text reader could not load (needs internet the first time).'; throw new Error('Tesseract.js failed to load'); }
   ocr.worker = await Tesseract.createWorker('eng');
-  await ocr.worker.setParameters({tessedit_char_whitelist: '0123456789/', tessedit_pageseg_mode: '7'});
+  await ocr.worker.setParameters({tessedit_char_whitelist: '0123456789/+()-', tessedit_pageseg_mode: '7'});
   $('#ocrStatus').textContent = 'Text reader ready';
 }
 
@@ -786,8 +819,10 @@ function otsu(h, total) {
   return th;
 }
 function parseReading(f, text) {
+  if (f.type === 'num') {   // the bank is the first number; income "(+408)" or upkeep after it are ignored
+    const m = (text || '').match(/^[^0-9+]*(\d{1,5})/); return m ? +m[1] : null;
+  }
   const t = (text || '').replace(/[^0-9/]/g, '');
-  if (f.type === 'num') { const digits = t.replace(/\//g, ''); if (!digits || digits.length > 5) return null; return +digits; }
   const m = t.match(/^(\d{1,3})\/(\d{1,3})$/); if (!m) return null;
   const cur = +m[1], max = +m[2]; if (cur > max + 5) return null; return {cur, max};
 }
@@ -827,7 +862,7 @@ async function ocrLoop() {
     const drops = {};
     for (const k of ['req', 'power']) {
       const a = before[k], b = ocr.value[k];
-      if (a != null && b != null && a - b >= settings.spendThreshold && a - b < 5000) drops[k] = a - b;
+      if (a != null && b != null && a - b >= (k === 'power' ? 3 : settings.spendThreshold) && a - b < 5000) drops[k] = a - b;
     }
     if (Object.keys(drops).length) onSpend(drops);
     await sleep(Math.max(60, settings.interval - (performance.now() - t0)));
@@ -954,7 +989,7 @@ async function autoDetect(manual) {
     if (!window.Tesseract) throw new Error('text reader not loaded');
     w = await Tesseract.createWorker('eng');
     await w.setParameters({tessedit_pageseg_mode: '11'});
-    const a = await scanHud(w); await sleep(5000); const b = await scanHud(w);
+    const a = await scanHud(w); await sleep(7000); const b = await scanHud(w);
     const near = (p, q) => Math.abs((p.x + p.w / 2) - (q.x + q.w / 2)) < 0.02 && Math.abs((p.y + p.h / 2) - (q.y + q.h / 2)) < 0.015;
     const items = a.map(p => { const q = b.find(q => near(p, q) && q.cap === p.cap); return q ? {...q, before: p.text} : null; }).filter(Boolean);
     const nums = items.filter(t => !t.cap), caps = items.filter(t => t.cap).sort((p, q) => p.y - q.y || p.x - q.x);
@@ -966,7 +1001,10 @@ async function autoDetect(manual) {
       return false;
     }
     // the first two income numbers on the same row, left → right: Requisition then Power
-    const row = growing.filter(t => Math.abs(t.y - growing[0].y) < 0.03).sort((p, q) => p.x - q.x);
+    // Requisition = top-most, left-most income number; Power = the next income number closest to it
+    const reqT = growing[0];
+    const powT = growing.slice(1).sort((p, q) => Math.hypot(p.x - reqT.x, p.y - reqT.y) - Math.hypot(q.x - reqT.x, q.y - reqT.y))[0];
+    const row = [reqT, powT].filter(Boolean);
     const found = [];
     settings.regions.req = boxFor(row[0]); found.push(`Requisition (${row[0].text})`);
     if (row[1]) { settings.regions.power = boxFor(row[1]); found.push(`Power (${row[1].text})`); }
