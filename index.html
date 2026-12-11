@@ -144,8 +144,9 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
   </div>
   <div class="card setup-warn" id="setupWarn" hidden>
     <span style="font-size:22px">⚠</span>
-    <div class="grow"><b>Live reading needs one more step.</b> Your screen is being shared, but the coach doesn't know where your resource numbers are yet. Open <i>Live Screen Setup</i> and drag a box around your <b>Requisition</b> number (and Power, if you like).</div>
-    <button class="btn primary" id="goSetup">Go to Live Screen Setup →</button>
+    <div class="grow" id="setupWarnText"><b>Looking for your resource numbers…</b> Start a match (or keep playing). The coach finds your Requisition and Power on its own by watching which numbers go up.</div>
+    <button class="btn" id="autoAgain">✨ Find them now</button>
+    <button class="btn" id="goSetup">Set manually →</button>
   </div>
   <div class="coach-grid">
     <div class="coach-main">
@@ -201,6 +202,11 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
         <button class="btn" id="btnCapStop" disabled>■ Stop</button>
         <label class="toggle"><input type="checkbox" id="calFreeze"> Freeze preview (easier drawing)</label>
         <span class="muted" id="ocrStatus"></span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn primary" id="btnAuto">✨ Auto-find my numbers</button>
+        <button class="btn sm" id="btnSwap" title="Use if Requisition and Power came out the wrong way round">⇄ Swap Requisition / Power</button>
+        <span id="autoStatus" class="muted"></span>
       </div>
       <div class="field-pick" id="fieldPick"></div>
       <canvas id="calCanvas" width="1280" height="720"></canvas>
@@ -669,7 +675,7 @@ function updateLiveBits() {
   else if (ocr.running) { mb.className = 'badge warn'; mb.textContent = 'Capturing: mark Requisition in Live Screen Setup'; }
   else { mb.className = 'badge'; mb.textContent = 'Timer only'; }
 }
-(async () => { for (;;) { try { tick(); } catch (e) { console.error(e); } await sleep(200); } })();
+(async () => { for (;;) { await sleep(200); try { tick(); } catch (e) { console.error(e); } } })();
 
 /* spend detection → auto advance */
 function onSpend(drops) {
@@ -719,6 +725,7 @@ async function startCapture() {
     await ensureWorker();
     ocr.running = true; setPill(); log('🎥 Screen capture started');
     ocrLoop();
+    if (!settings.regions.req) { await sleep(1500); autoDetectLoop(); }
   } catch (err) {
     if (err?.name !== 'NotAllowedError') alert('Could not start capture: ' + (err?.message || err));
     stopCapture();
@@ -897,6 +904,94 @@ window.addEventListener('mouseup', () => {
   drag = null; renderCapture();
 });
 $('#calFreeze').onchange = () => { drawCal.frozen = null; drawCal(); };
+
+/* ---- automatic detection of resource numbers ----
+   Reads the HUD strips (top and bottom of the screen) twice, a few seconds apart.
+   Numbers that sit still and go UP are income → Requisition / Power.  "a/b" numbers → caps. */
+let autoBusy = false;
+function setAuto(html) { $('#autoStatus').innerHTML = html; $('#setupWarnText').innerHTML = html; }
+async function scanHud(w) {
+  const vw = video.videoWidth, vh = video.videoHeight, out = [];
+  for (const [y0, y1] of [[0, .2], [.68, 1]]) {
+    const sy = Math.round(y0 * vh), sh = Math.round((y1 - y0) * vh), sc = 2;
+    const src = document.createElement('canvas'); src.width = vw * sc; src.height = sh * sc;
+    const sg = src.getContext('2d', {willReadFrequently: true});
+    sg.drawImage(video, 0, sy, vw, sh, 0, 0, src.width, src.height);
+    const orig = sg.getImageData(0, 0, src.width, src.height);
+    // HUD numbers are brighter than the battlefield: keep only bright pixels (two levels, results merged)
+    for (const th of [175, 125]) {
+    const im = new ImageData(new Uint8ClampedArray(orig.data), orig.width, orig.height), d = im.data;
+    for (let p = 0; p < d.length; p += 4) { const l = (d[p] * .299 + d[p + 1] * .587 + d[p + 2] * .114) > th ? 0 : 255; d[p] = d[p + 1] = d[p + 2] = l; }
+    const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').putImageData(im, 0, 0);
+    const {data} = await w.recognize(c, {}, {blocks: true});
+    const words = data.words || (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines.flatMap(l => l.words)));
+    for (const wd of words) {
+      const t = (wd.text || '').replace(/[,.\s]/g, '');
+      if (!/^\d{1,5}(\/\d{1,4})?$/.test(t) || wd.confidence < 50) continue;
+      const b = wd.bbox;
+      const tok = {text: t, cap: t.includes('/'), x: b.x0 / sc / vw, y: (sy + b.y0 / sc) / vh, w: (b.x1 - b.x0) / sc / vw, h: (b.y1 - b.y0) / sc / vh};
+      if (!out.some(o => Math.abs(o.x - tok.x) < 0.01 && Math.abs(o.y - tok.y) < 0.01)) out.push(tok);
+    }
+    }
+  }
+  return out;
+}
+function boxFor(t) {
+  const vw = video.videoWidth || 1920, vh = video.videoHeight || 1080;
+  // small margin on the left (icons often sit there), more on the right so the box still fits when the number gains a digit
+  const hPx = t.h * vh, padL = (hPx * 0.3) / vw, padR = (hPx * 1.1) / vw, padY = (hPx * 0.3) / vh;
+  const x = Math.max(0, t.x - padL), y = Math.max(0, t.y - padY);
+  return {x, y, w: Math.min(1 - x, t.w + padL + padR), h: Math.min(1 - y, t.h + padY * 2)};
+}
+async function autoDetect(manual) {
+  if (autoBusy) return false;
+  if (!video.videoWidth) { setAuto('Start screen capture first.'); return false; }
+  autoBusy = true;
+  let w;
+  try {
+    setAuto('🔎 <b>Looking for your resource numbers…</b> Keep the match running. This takes about 10 seconds.');
+    for (let k = 0; k < 50 && !window.Tesseract; k++) await sleep(200);
+    if (!window.Tesseract) throw new Error('text reader not loaded');
+    w = await Tesseract.createWorker('eng');
+    await w.setParameters({tessedit_pageseg_mode: '11'});
+    const a = await scanHud(w); await sleep(5000); const b = await scanHud(w);
+    const near = (p, q) => Math.abs((p.x + p.w / 2) - (q.x + q.w / 2)) < 0.02 && Math.abs((p.y + p.h / 2) - (q.y + q.h / 2)) < 0.015;
+    const items = a.map(p => { const q = b.find(q => near(p, q) && q.cap === p.cap); return q ? {...q, before: p.text} : null; }).filter(Boolean);
+    const nums = items.filter(t => !t.cap), caps = items.filter(t => t.cap).sort((p, q) => p.y - q.y || p.x - q.x);
+    let growing = nums.filter(t => +t.text > +t.before).sort((p, q) => p.y - q.y || p.x - q.x);
+    let guessed = false;
+    if (!growing.length && manual) { growing = nums.filter(t => +t.text >= 10).sort((p, q) => p.y - q.y || p.x - q.x); guessed = true; }
+    if (!growing.length) {
+      setAuto(`Couldn't find your resources yet${nums.length ? '. Their numbers weren\'t going up (is the game paused, or still loading?)' : ''}. I'll keep trying, or you can drag the boxes yourself in Live Screen Setup.`);
+      return false;
+    }
+    // the first two income numbers on the same row, left → right: Requisition then Power
+    const row = growing.filter(t => Math.abs(t.y - growing[0].y) < 0.03).sort((p, q) => p.x - q.x);
+    const found = [];
+    settings.regions.req = boxFor(row[0]); found.push(`Requisition (${row[0].text})`);
+    if (row[1]) { settings.regions.power = boxFor(row[1]); found.push(`Power (${row[1].text})`); }
+    if (caps[0]) { settings.regions.squad = boxFor(caps[0]); found.push(`Squad cap (${caps[0].text})`); }
+    if (caps[1]) { settings.regions.vehicle = boxFor(caps[1]); found.push(`Vehicle cap (${caps[1].text})`); }
+    ocr.hist = {}; ocr.value = {}; saveSettings(); renderCapture();
+    setAuto(`✓ <b>Found:</b> ${found.join(', ')}.${guessed ? ' (best guess, since nothing was going up)' : ''} Check the boxes in Live Screen Setup. If Requisition and Power are the wrong way round, press ⇄ Swap.`);
+    log('✨ Auto-found ' + found.join(', '));
+    return true;
+  } catch (e) { console.warn(e); setAuto('Auto-find failed: ' + esc(e.message || e)); return false; }
+  finally { autoBusy = false; try { await w?.terminate(); } catch {} }
+}
+async function autoDetectLoop() {
+  while (ocr.stream && !settings.regions.req) {
+    if (await autoDetect(false)) return;
+    await sleep(12000);
+  }
+}
+$('#btnAuto').onclick = () => autoDetect(true);
+$('#autoAgain').onclick = () => autoDetect(true);
+$('#btnSwap').onclick = () => {
+  const r = settings.regions; [r.req, r.power] = [r.power, r.req];
+  if (!r.req) delete r.req; if (!r.power) delete r.power;
+  ocr.hist = {}; ocr.value = {}; saveSettings(); renderCapture(); toast('Swapped Requisition and Power');
+};
 
 /* ============ LIBRARY ============ */
 function renderLibrary() {
