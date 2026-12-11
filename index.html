@@ -42,7 +42,7 @@ label.toggle{display:inline-flex;gap:6px;align-items:center;cursor:pointer;color
 .clock{font:700 34px/1 Consolas,monospace;color:var(--gold2);min-width:110px;text-align:center;letter-spacing:.04em}
 .coach-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:14px}
 .coach-main{display:flex;flex-direction:column;gap:14px}.coach-side{display:flex;flex-direction:column;gap:14px}
-.res-row{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.res-row{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 .res{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}
 .res .lbl{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
 .res .val{font:700 24px/1.2 Consolas,monospace}
@@ -153,8 +153,6 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
       <div class="res-row">
         <div class="res req"><span class="lbl">Requisition</span><span class="val" id="v-req">—</span></div>
         <div class="res power"><span class="lbl">Power</span><span class="val" id="v-power">—</span></div>
-        <div class="res"><span class="lbl">Squad cap</span><span class="val" id="v-squad">—</span></div>
-        <div class="res"><span class="lbl">Vehicle cap</span><span class="val" id="v-vehicle">—</span></div>
       </div>
       <div class="reader-status" id="readerStatus"></div>
       <div class="card current" id="currentCard"></div>
@@ -246,7 +244,7 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
     <h2>How it works</h2>
     <ol>
       <li><b>Pick a build</b> on the Coach tab (or make your own in the Build Editor).</li>
-      <li><b>Live mode (optional):</b> on <i>Live Screen Setup</i>, click <i>Start screen capture</i> and choose your Dawn of War window or monitor. Draw boxes around Requisition, Power and your caps. The coach then reads those numbers a couple of times a second.</li>
+      <li><b>Live mode (optional):</b> on <i>Live Screen Setup</i>, click <i>Start screen capture</i> and choose your Dawn of War window or monitor. It finds your Requisition and Power numbers by itself (or you can draw the boxes). The coach then reads those numbers a couple of times a second.</li>
       <li><b>Play.</b> The timer starts on its own when your resources show up (or press Start). Each time your Requisition/Power drops — meaning you bought something — the coach moves to the next step and <b>tells you out loud</b> what to build next.</li>
       <li>Steps that don't cost anything ("capture a point") move on by time. You can always click <b>Done</b> / press <code>Space</code>, go back with <code>←</code>, or click any step in the list.</li>
     </ol>
@@ -307,8 +305,6 @@ const ADV = {auto:'Auto (on spend)', time:'At its time', manual:'Manual only'};
 const FIELDS = [
   {key:'req', label:'Requisition', type:'num', color:'#f0d070'},
   {key:'power', label:'Power', type:'num', color:'#7fc4ff'},
-  {key:'squad', label:'Squad cap', type:'cap', color:'#9be39b'},
-  {key:'vehicle', label:'Vehicle cap', type:'cap', color:'#e39bd8'},
 ];
 
 /* ============ preset builds (editable copies) ============ */
@@ -478,6 +474,8 @@ const DEFAULTS = {regions:{}, invert:true, threshold:'auto', scale:3, interval:6
 let customBuilds = load(LS.builds, []);
 let settings = Object.assign(structuredClone(DEFAULTS), load(LS.settings, {}));
 if (settings.spendThreshold === 30) settings.spendThreshold = 20;   // old default
+delete settings.regions.squad; delete settings.regions.vehicle;      // caps came from the original game; DoW IV has none
+settings.manual ||= {};                                               // boxes the player drew themselves (auto-find never moves these)
 const saveSettings = () => store(LS.settings, settings);
 const saveBuilds = () => store(LS.builds, customBuilds);
 const allBuilds = () => [...PRESETS, ...customBuilds];
@@ -588,7 +586,7 @@ $('#copyLog').onclick = async () => {
   const now = performance.now(), b = curBuild();
   const info = [
     `Build: ${b?.name} · step ${coach.idx + 1}/${b?.steps.length} · early: [${[...coach.extra].map(k => k + 1)}] · timer ${fmt(elapsed())}`,
-    ...['req', 'power', 'squad', 'vehicle'].map(k => `${k}: value=${JSON.stringify(ocr.value[k] ?? null)} raw="${ocr.raw[k] ?? ''}" box=${settings.regions[k] ? 'yes' : 'no'} lastRead=${ocr.lastOk[k] ? ((now - ocr.lastOk[k]) / 1000).toFixed(0) + 's ago' : 'never'} lastChange=${ocr.changedAt[k] ? ((now - ocr.changedAt[k]) / 1000).toFixed(0) + 's ago' : 'never'} income/s=${(ocr.rate[k] ?? 0).toFixed(1)}`),
+    ...['req', 'power'].map(k => `${k}: value=${JSON.stringify(ocr.value[k] ?? null)} raw="${ocr.raw[k] ?? ''}" box=${settings.regions[k] ? 'yes' : 'no'} lastRead=${ocr.lastOk[k] ? ((now - ocr.lastOk[k]) / 1000).toFixed(0) + 's ago' : 'never'} lastChange=${ocr.changedAt[k] ? ((now - ocr.changedAt[k]) / 1000).toFixed(0) + 's ago' : 'never'} income/s=${(ocr.rate[k] ?? 0).toFixed(1)}`),
     `live: req=${reading('req')} power=${reading('power')} · spend threshold ${settings.spendThreshold} · read every ${settings.interval}ms`,
     '--- log (newest first) ---',
     ...[...document.querySelectorAll('#log div')].map(d => d.textContent),
@@ -916,7 +914,7 @@ function renderCapture() {
   drawCal();
 }
 $('#fieldPick').onclick = e => {
-  if (e.target.id === 'clearRegion') { delete settings.regions[selField]; delete ocr.value[selField]; saveSettings(); renderCapture(); return; }
+  if (e.target.id === 'clearRegion') { delete settings.regions[selField]; delete settings.manual[selField]; delete ocr.value[selField]; saveSettings(); renderCapture(); return; }
   const b = e.target.closest('[data-f]'); if (b) { selField = b.dataset.f; renderCapture(); }
 };
 const bindSet = (id, key, conv) => $(id).onchange = e => { settings[key] = conv(e.target.type === 'checkbox' ? e.target.checked : e.target.value); saveSettings(); };
@@ -963,7 +961,8 @@ window.addEventListener('mousemove', e => {
 window.addEventListener('mouseup', () => {
   if (!drag) return;
   if (drag.rect.w > 0.003 && drag.rect.h > 0.003) {
-    settings.regions[drag.key] = drag.rect; ocr.hist[drag.key] = []; saveSettings();
+    settings.regions[drag.key] = drag.rect; settings.manual[drag.key] = true; ocr.hist[drag.key] = []; saveSettings();
+    log(`🔒 ${FIELDS.find(f => f.key === drag.key)?.label} box set by you. Auto-find won't move it.`);
     const i = FIELDS.findIndex(f => f.key === drag.key);
     if (i < FIELDS.length - 1 && !settings.regions[FIELDS[i + 1].key]) selField = FIELDS[i + 1].key;   // move on to next field
   }
@@ -1007,11 +1006,13 @@ function boxFor(t) {
   // small margin on the left (icons often sit there), more on the right so the box still fits when the number gains a digit
   const hPx = t.h * vh, padL = (hPx * 0.3) / vw, padR = (hPx * 1.1) / vw, padY = (hPx * 0.3) / vh;
   const x = Math.max(0, t.x - padL), y = Math.max(0, t.y - padY);
-  return {x, y, w: Math.min(1 - x, t.w + padL + padR), h: Math.min(1 - y, t.h + padY * 2)};
+  const minW = (hPx * 3.2) / vw;   // room for 5 digits even if found while the number was short (e.g. Power "2" → "220")
+  return {x, y, w: Math.min(1 - x, Math.max(minW, t.w + padL + padR)), h: Math.min(1 - y, t.h + padY * 2)};
 }
 async function autoDetect(manual) {
   if (autoBusy) return false;
   if (!video.videoWidth) { setAuto('Start screen capture first.'); return false; }
+  if (settings.manual.req && settings.manual.power) { setAuto('🔒 You drew both boxes yourself, so auto-find leaves them alone. To let it find one again, select it and press "Clear selected box".'); return true; }
   autoBusy = true;
   let w;
   try {
@@ -1028,12 +1029,13 @@ async function autoDetect(manual) {
     const inReqBox = t => R0 && t.x + t.w / 2 > R0.x && t.x + t.w / 2 < R0.x + R0.w && t.y + t.h / 2 > R0.y && t.y + t.h / 2 < R0.y + R0.h;
     let growing = nums.filter(t => +t.text > +t.before).sort((p, q) => p.y - q.y || p.x - q.x);
     let guessed = false;
-    if (R0 && !manual) {   // Requisition already known: only look for Power
+    if (R0 && (!manual || settings.manual.req)) {   // Requisition already known (or locked): only look for Power
       const rc = {x: R0.x + R0.w / 2, y: R0.y + R0.h / 2}, dist = t => Math.hypot(t.x + t.w / 2 - rc.x, (t.y + t.h / 2 - rc.y) * 2);
       let p = growing.filter(t => !inReqBox(t)).sort((a, b) => dist(a) - dist(b))[0];
       // Power rises slowly; if nothing rose, take the closest number on the same line as Requisition
       if (!p) p = nums.filter(t => !inReqBox(t) && Math.abs(t.y + t.h / 2 - rc.y) < 0.02 && Math.abs(t.x - rc.x) < 0.25).sort((a, b) => dist(a) - dist(b))[0];
       if (!p) { setAuto('✓ Requisition found. Still looking for <b>Power</b>… (or drag a box around it in Live Screen Setup)'); return false; }
+      if (settings.manual.power) return true;
       settings.regions.power = boxFor(p); ocr.hist.power = []; delete ocr.value.power; saveSettings(); renderCapture();
       setAuto(`✓ <b>Found Power</b> (${p.text}). Check it in Live Screen Setup. If Requisition and Power are the wrong way round, press ⇄ Swap.`);
       log(`✨ Auto-found Power (${p.text})`);
@@ -1050,10 +1052,8 @@ async function autoDetect(manual) {
     const powT = growing.slice(1).sort((p, q) => Math.hypot(p.x - reqT.x, p.y - reqT.y) - Math.hypot(q.x - reqT.x, q.y - reqT.y))[0];
     const row = [reqT, powT].filter(Boolean);
     const found = [];
-    settings.regions.req = boxFor(row[0]); found.push(`Requisition (${row[0].text})`);
-    if (row[1]) { settings.regions.power = boxFor(row[1]); found.push(`Power (${row[1].text})`); }
-    if (caps[0]) { settings.regions.squad = boxFor(caps[0]); found.push(`Squad cap (${caps[0].text})`); }
-    if (caps[1]) { settings.regions.vehicle = boxFor(caps[1]); found.push(`Vehicle cap (${caps[1].text})`); }
+    if (!settings.manual.req) { settings.regions.req = boxFor(row[0]); found.push(`Requisition (${row[0].text})`); }
+    if (row[1] && !settings.manual.power) { settings.regions.power = boxFor(row[1]); found.push(`Power (${row[1].text})`); }
     ocr.hist = {}; ocr.value = {}; saveSettings(); renderCapture();
     setAuto(`✓ <b>Found:</b> ${found.join(', ')}.${guessed ? ' (best guess, since nothing was going up)' : ''} Check the boxes in Live Screen Setup. If Requisition and Power are the wrong way round, press ⇄ Swap.`);
     log('✨ Auto-found ' + found.join(', '));
@@ -1070,7 +1070,7 @@ async function autoDetectLoop() {
 $('#btnAuto').onclick = () => autoDetect(true);
 $('#autoAgain').onclick = () => autoDetect(true);
 $('#btnSwap').onclick = () => {
-  const r = settings.regions; [r.req, r.power] = [r.power, r.req];
+  const r = settings.regions, m = settings.manual; [r.req, r.power] = [r.power, r.req]; [m.req, m.power] = [m.power, m.req];
   if (!r.req) delete r.req; if (!r.power) delete r.power;
   ocr.hist = {}; ocr.value = {}; saveSettings(); renderCapture(); toast('Swapped Requisition and Power');
 };
