@@ -80,6 +80,8 @@ body.compact .current .action{font-size:26px}
 /* builds */
 .lib-tools{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
 .lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.notes{white-space:pre-line;font-size:13px;color:#cfc8b8;max-height:40vh;overflow:auto}
+.bcard p{white-space:pre-line;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .bcard h4{margin:0 0 4px;font-size:16px}.bcard p{margin:8px 0;color:#c9c3b5;font-size:13px}
 .bcard .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .fac{color:var(--gold);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
@@ -154,6 +156,7 @@ video#capVideo{display:none}
     </div>
     <aside class="coach-side">
       <div class="card"><h3>Build order <span id="progressTxt" class="muted"></span></h3><div class="progress"><i id="progressBar"></i></div><ol class="steplist" id="stepList"></ol></div>
+      <div class="card" id="notesCard" hidden><h3>Build notes</h3><div class="notes" id="buildNotes"></div></div>
       <div class="card"><h3>Event log</h3><div class="log" id="log"></div></div>
     </aside>
   </div>
@@ -309,6 +312,52 @@ const PRESETS = [
     RES('3:00','Give the Tactical squads heavy weapons','Pick based on what the enemy is fielding.'),
     BLD('3:20','Build a second Plasma Generator','',{cat:'economy'}),
     RES('3:45','Start the next Tier upgrade','',{adv:'manual'}),
+   ]},
+  {id:'p-sm-chaplain-dow4', preset:true, name:'Chaplain Meta Build (DoW IV)', faction:'Space Marines', matchup:'2v2 · with Ork ally', author:'Template',
+   notes:`Steps without a time move on when you spend resources (live reading on) or when you press Done. Free actions are skipped automatically when your next purchase is detected.
+
+PRIORITY RESEARCH: Enhanced Physiology → Take and Hold → Burning Hatred → Not One Backwards Step → Battle Drill Recall → Reinforced Bulwarks → Armoured Wrath
+
+IDEAL FINAL ARMY: 2x Infiltrators · 3–4x Intercessors (Grenade Launchers / Stalker Bolt Rifles) · 1x Chaplain · 1–2x Bladeguard Veterans · 1x Gladiator Reaper · 1x Gladiator Valiant · 1x Repulsor Executioner · 1x Outriders (optional)
+
+CONTROL GROUPS: 1 = Intercessors + Chaplain · 2 = Bladeguard Veterans · 3 = Tanks · 4 = Infiltrators / Outriders
+
+STRATEGY: Keep Intercessors spread out and preserve veteran squads. Use Bladeguard to intercept melee infantry, and keep tanks behind the frontline. Use Hammerfall Bunkers to hold captured territory. Keep research running whenever possible.
+
+2v2 WITH ORKS: Prioritise ranged firepower and let the Beast Snagga Boyz handle most of the frontline fighting.`,
+   steps:[
+    ACT(null,'Select Chaplain Ezrael as commander','Early game: do this in the lobby, before the match starts.'),
+    ACT(null,'Infiltrators: capture resources','Early game: send your starting Infiltrators out right away.'),
+    S(null,'Train 1 more Infiltrator squad','Early game'),
+    BLD(null,'Secure Power Nodes and build Generators','Early game',{cat:'economy'}),
+    BLD(null,'Build Chapel Barracks','Early game'),
+    RES(null,'Research Enhanced Physiology','Early game: top priority research.'),
+    S(null,'Train Intercessor squad #1','Early game'),
+    S(null,'Train Intercessor squad #2','Early game'),
+    RES(null,'Equip Auxiliary Grenade Launchers','Early game: on the Intercessors.'),
+    BLD(null,'Build Auspex Shrines on secured resource points','Early game',{cat:'economy'}),
+    S(null,'Train Intercessor squad #3','Mid game: a 4th is optional.'),
+    S(null,'Recruit Chaplain','Mid game'),
+    RES(null,'Chaplain upgrade: Litany of Faith','Mid game'),
+    BLD(null,'Build Strategium','Mid game'),
+    BLD(null,'Build Sanctum','Mid game'),
+    S(null,'Train Bladeguard Veteran squad','Mid game: use them to intercept melee infantry.'),
+    RES(null,'Research Burning Hatred','Mid game'),
+    RES(null,'Chaplain upgrade: Catechism of Fire','Mid game'),
+    RES(null,'Intercessors: Stalker Bolt Rifles','Mid game'),
+    BLD(null,'Build Armoury','Mid game'),
+    RES(null,'Purchase Heavy Armour Attachment','Late game'),
+    S(null,'Produce Gladiator Reaper','Late game: anti-infantry.'),
+    S(null,'Produce second Gladiator','Late game: this one becomes the Valiant.'),
+    RES(null,'Upgrade second Gladiator to Valiant','Late game: anti-vehicle.'),
+    S(null,'Produce Repulsor Executioner','Late game'),
+    BLD(null,'Deploy Hammerfall Bunkers at contested resource points','Late game'),
+    RES(null,'Research Take and Hold','Late game: keep research running.'),
+    RES(null,'Research Not One Backwards Step','Late game'),
+    RES(null,'Research Battle Drill Recall','Late game'),
+    RES(null,'Research Reinforced Bulwarks','Late game'),
+    RES(null,'Research Armoured Wrath','Late game'),
+    S(null,'Optional: train Outriders','Late game: then keep infantry and vehicle research going.',{adv:'manual'}),
    ]},
   {id:'p-csm-std', preset:true, name:'Cultist Cap → Marine Core', faction:'Chaos Space Marines', matchup:'1v1 · Any', author:'Template',
    notes:'Cheap Cultists grab the map early, then Chaos Space Marines hold it.',
@@ -467,6 +516,7 @@ function renderCoach() {
   $('#stepList').innerHTML = steps.map((n, k) =>
     `<li data-i="${k}" class="${k < i ? 'done' : k === i ? 'cur' : ''}"><span class="n">${k + 1}</span><span class="t">${fmt(n.time)}</span><span>${esc(n.text)}</span></li>`
   ).join('');
+  $('#notesCard').hidden = !b.notes; $('#buildNotes').textContent = b.notes || '';
   const cur = $('#stepList li.cur'); if (cur) cur.scrollIntoView({block: 'nearest'});
   $('#progressTxt').textContent = `${Math.min(i, steps.length)} / ${steps.length}`;
   $('#progressBar').style.width = (steps.length ? Math.min(i, steps.length) / steps.length * 100 : 0) + '%';
