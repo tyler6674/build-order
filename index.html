@@ -1457,11 +1457,22 @@ function settleSpend() {
       if ((rem.req || 0) >= c.req * 0.85 && (rem.power || 0) >= c.power * 0.85) { hits.push(k); rem.req = (rem.req || 0) - c.req; rem.power = (rem.power || 0) - c.power; }
       if ((rem.req || 0) < minDrop('req') && (rem.power || 0) < 8) break;
     }
-    if (!hits.length || (rem.req || 0) > minDrop('req') * 3 || (live.power && (rem.power || 0) >= Math.max(8, (drops.power || 0) * 0.3))) {   /* money left over that nothing explains: it was something else */ log(`…${desc} doesn't match anything coming up (reinforcing or an extra unit?), list unchanged`); return; }
+    if (!hits.length || (rem.req || 0) > minDrop('req') * 3) { log(`…${desc} doesn't match anything coming up (reinforcing or an extra unit?), list unchanged`); return; }   /* money left over that nothing explains: it was something else */
+    if (live.power && (rem.power || 0) >= 8) {   /* Power dropped too, but nothing ticked costs it */
+      const o = otherBuy(drops, live);
+      if (o) { log(`…${desc} looks like <b>${esc(o)}</b>, which isn't coming up yet, so the list is unchanged`); return; }
+      log(`(the ${rem.power} Power drop doesn't fit anything you can buy: taken as a misread)`);
+    }
   }
   coach.lastSpend = {at: performance.now(), drops, idx: coach.idx, extra: new Set(coach.extra), label: hits.map(k => b.steps[k].text).join(' + ') + ` (${desc})`};
   for (const k of hits) tickStep(k, `bought for ${desc}`, 'spend');
   catchUp(b, desc);
+}
+// something from the faction's whole price list that costs Power and fits the drop closely (a real purchase off the build, not a misread)
+function otherBuy(d, live) {
+  const disc = facCfg().discount || 0; let best = null;
+  for (const it of PRICES[curBuild()?.faction] || []) for (const p of it.prices) if (p[1] >= 5) { const r = fitPrice(p, d, live, disc); if (r && r.e <= 0.12 && (!best || r.e < best.e)) best = {e: r.e, name: it.name}; }
+  return best && best.name;
 }
 function tickStep(k, why, how) {
   const b = curBuild(), st = b.steps[k];
