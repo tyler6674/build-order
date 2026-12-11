@@ -151,8 +151,8 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
   <div class="coach-grid">
     <div class="coach-main">
       <div class="res-row">
-        <div class="res req"><span class="lbl">Requisition</span><span class="val" id="v-req">—</span></div>
-        <div class="res power"><span class="lbl">Power</span><span class="val" id="v-power">—</span></div>
+        <div class="res req"><span class="lbl" id="l-req">Requisition</span><span class="val" id="v-req">—</span></div>
+        <div class="res power" id="t-power"><span class="lbl" id="l-power">Power</span><span class="val" id="v-power">—</span></div>
       </div>
       <div class="reader-status" id="readerStatus"></div>
       <div class="card current" id="currentCard"></div>
@@ -260,7 +260,9 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
       <li>Best with two monitors: game on one, this page on the other. With <b>Voice</b> on you can play on one screen and just listen.</li>
       <li>Keyboard shortcuts only work while this page has focus: <code>Space</code>/<code>→</code> next, <code>←</code> back, <code>S</code> start/pause, <code>R</code> reset.</li>
       <li>Reinforcing a squad also spends Requisition, so it can count as "you did the step". When you go off-script, click the right step in the list to get back on track.</li>
-      <li>If you enter the <b>cost</b> of each step in the editor, the coach shows "can afford" bars and only counts a spend that roughly matches the step's cost. It can also spot two quick buys at once.</li>
+      <li><b>Prices fill in by themselves.</b> The coach has a Dawn of War IV price list for Space Marines, Orks, Necrons and Adeptus Mechanicus (about 350 items). Write a step like "Train Intercessor Squad" or "Build an Armoury" and the price is looked up from the name, so pasted and imported builds track too. Type a cost in the editor only to override it. Make sure the build's faction is set right.</li>
+      <li><b>Necrons</b> only have Dominion, so there's just one box to set. <b>Adeptus Mechanicus</b> units get cheaper as Noosphere rises, and Necron prices drop as you hold Power Nodes; the coach allows for both.</li>
+      <li><b>Misreads:</b> if the reader briefly misreads a number, the coach ignores it, and if a number jumps straight back up after a tick, that tick is undone. Draw the Power box yourself for the best accuracy: then a step that costs Power only ticks when Power actually drops.</li>
       <li>The included builds are <b>starting templates</b>. Unit names and timings change between patches and expansions (Dark Crusade, Soulstorm, Definitive Edition), so copy one and adjust it to your own play.</li>
     </ul>
     <h2>Adding builds</h2>
@@ -299,13 +301,426 @@ function download(name, text) { const a = document.createElement('a'); a.href = 
 const toB64 = s => btoa(unescape(encodeURIComponent(s)));
 const fromB64 = s => decodeURIComponent(escape(atob(s)));
 
-const FACTIONS = ['Space Marines','Chaos Space Marines','Orks','Eldar','Imperial Guard','Tau Empire','Necrons','Dark Eldar','Sisters of Battle','Any / Other'];
+const FACTIONS = ['Space Marines','Orks','Necrons','Adeptus Mechanicus','Any / Other'];   // Dawn of War IV
+const CLASSIC_GROUP = 'Original Dawn of War (2004), timing only';
 const CATS = {unit:'⚔ Unit', building:'🏛 Building', research:'⚙ Research', action:'➤ Action', economy:'◆ Economy'};
 const ADV = {auto:'Auto (on spend)', time:'At its time', manual:'Manual only'};
 const FIELDS = [
-  {key:'req', label:'Requisition', type:'num', color:'#f0d070'},
-  {key:'power', label:'Power', type:'num', color:'#7fc4ff'},
+  {key:'req', get label() { return resName('req'); }, type:'num', color:'#f0d070'},
+  {key:'power', get label() { return resName('power'); }, type:'num', color:'#7fc4ff'},
 ];
+const activeFields = () => FIELDS.filter(f => f.key !== 'power' || usesPower());   // Necrons only have Dominion
+
+/* ============ Dawn of War IV price list ============
+   From community wikis (fextralife, wikitactics, dow4tactics, buildorderhq, allthings.how), patch 1.0.5 / Patch 1, Dec 2026.
+   Used for any step that has no cost typed in: the step's text is matched against these names.
+   [names (first = display name), prices [[req, power], …] (every price the item can have), kind]
+   Necrons: the first number is Dominion (they have no Requisition/Power).  Research costs only time.            */
+const PRICE_DATA = {
+  'Space Marines': [
+    [["Infiltrator Squad","Infiltrators","Infils","Infiltrator","Reserve Infiltrators"], [[350,0],[300,0],[400,0]], 'unit'],
+    [["Intercessor Squad","Intercessors","Inters","Reserve Intercessors"], [[400,0],[450,0]], 'unit'],
+    [["Assault Intercessor Squad","Assault Intercessors","Assault Inters","Reserve Assault Intercessors"], [[400,0],[450,0]], 'unit'],
+    [["Eliminator Squad","Eliminators","Snipers","Reserve Eliminators"], [[450,0],[530,0]], 'unit'],
+    [["Invictor Tactical Warsuit","Invictor","Warsuit","Reserve Invictor"], [[470,40],[500,50]], 'unit'],
+    [["Bladeguard Veteran Squad","Bladeguard Veterans","Bladeguard","BGV","Reserve Bladeguard"], [[500,20],[540,50]], 'unit'],
+    [["Eradicator Squad","Eradicators","Eradis","Reserve Eradicators"], [[450,20],[520,30]], 'unit'],
+    [["Terminator Squad","Terminators","Termies","Reserve Terminators"], [[550,40],[630,50]], 'unit'],
+    [["Redemptor Dreadnought","Redemptor","Dread","Dreadnought","Reserve Redemptor","Reserve Dread"], [[550,55],[620,60]], 'unit'],
+    [["Outrider Squad","Outriders","Bikes"], [[450,15]], 'unit'],
+    [["Gladiator Reaper","Gladiator","Reaper"], [[600,65]], 'unit'],
+    [["Repulsor Executioner","Repulsor","Executioner"], [[700,85]], 'unit'],
+    [["Captain","Captain Cyrus","Cyrus"], [[350,30]], 'commander'],
+    [["Chaplain","Chaplain Ezrael","Ezrael"], [[550,40]], 'commander'],
+    [["Chief Librarian","Librarian","Jonah Orion","Chief Librarian Jonah Orion"], [[350,50]], 'commander'],
+    [["Company Master","Company Master Astoran","Astoran"], [[450,50]], 'commander'],
+    [["Chapter Keep"], [[550,20]], 'building'],
+    [["Chapel Barracks","Barracks","Chapel Barracks I"], [[200,0]], 'building'],
+    [["Sanctum","Sanctum I"], [[400,25]], 'building'],
+    [["Armoury","Armory","Armoury I"], [[400,45]], 'building'],
+    [["Strategium"], [[100,5]], 'building'],
+    [["Thunderhawk Relay","Relay","TH Relay"], [[150,15]], 'building'],
+    [["Power Generator","Generator","Power Gen","Gen"], [[150,0]], 'economy'],
+    [["Auspex Shrine I","Auspex Shrine","Shrine"], [[50,15]], 'economy'],
+    [["Auspex Shrine II","Shrine II"], [[70,30]], 'economy'],
+    [["Auspex Shrine III","Shrine III"], [[100,40]], 'economy'],
+    [["Tarantula Turret","Tarantula","Turret"], [[250,20]], 'defence'],
+    [["Twin Lascannon","Twin Las Talon","Tarantula Lascannon"], [[50,25]], 'upgrade'],
+    [["Hammerfall Bunker","Hammerfall","Bunker"], [[450,80]], 'defence'],
+    [["Heavy Flamer Arrays","Bunker Heavy Flamer"], [[100,0]], 'upgrade'],
+    [["Vanguard Attachment","Chapel Barracks II"], [[200,10]], 'upgrade'],
+    [["Heavy Elites Attachment","Sanctum II","Heavy Elites"], [[250,30]], 'upgrade'],
+    [["Heavy Armour Attachment","Armoury II","Heavy Armor Attachment","HAA"], [[350,40]], 'upgrade'],
+    [["Stalker Bolt Rifles","Stalkers","Stalker Bolt Rifle"], [[90,0]], 'wargear'],
+    [["Auto Bolt Rifles","Auto Bolters"], [[80,0]], 'wargear'],
+    [["Auxiliary Grenade Launcher","Auxiliary Grenade Launchers","AGL","Grenade Launcher"], [[30,5]], 'wargear'],
+    [["Power Sword/Hand Flamer","Power Sword","Hand Flamer"], [[30,5],[20,5]], 'wargear'],
+    [["Thunder Hammer/Plasma Pistol","Thunder Hammer","Plasma Pistol"], [[30,8],[30,5]], 'wargear'],
+    [["Jump Packs","Jump Pack"], [[30,10]], 'wargear'],
+    [["Infiltrator Comms Array","Comms Array"], [[60,10]], 'wargear'],
+    [["Helix Gauntlet"], [[140,15]], 'wargear'],
+    [["Las Fusils","Las Fusil"], [[100,15]], 'wargear'],
+    [["Instigator Bolt Carbine","Instigator","Bolt Carbine"], [[30,0],[100,10]], 'wargear'],
+    [["Heavy Melta Rifles","Melta","Heavy Melta"], [[150,25]], 'wargear'],
+    [["Assault Cannon"], [[60,10]], 'wargear'],
+    [["Heavy Flamer"], [[70,0]], 'wargear'],
+    [["Twin Ironhail Autocannon","Ironhail","Autocannon"], [[40,15]], 'wargear'],
+    [["Incendium Cannon","Incendium"], [[40,0]], 'wargear'],
+    [["Anti-Armour Pattern"], [[80,20]], 'wargear'],
+    [["Anti-Infantry Pattern"], [[70,0]], 'wargear'],
+    [["Valiant Pattern","Gladiator Valiant","Valiant"], [[100,20]], 'wargear'],
+    [["Reaper Pattern","Gladiator Reaper weapons"], [[70,0]], 'wargear'],
+    [["Heavy Laser Destroyer","Laser Destroyer","HLD"], [[200,40]], 'wargear'],
+    [["Macro Plasma Incinerator","Macro Plasma","MPI"], [[150,0]], 'wargear'],
+    [["Combi-Plasma"], [[200,30]], 'wargear'],
+    [["Bolt Sniper Rifle"], [[100,0]], 'wargear'],
+    [["Multi-Spectrum Array"], [[50,20]], 'wargear'],
+    [["Haywire Mine"], [[150,30]], 'wargear'],
+    [["Master of Deceit"], [[50,20]], 'wargear'],
+    [["Marksman Honours"], [[150,0]], 'wargear'],
+    [["Strategic Expertise"], [[150,0]], 'wargear'],
+    [["Strike from the Shadows"], [[50,30]], 'wargear'],
+    [["Litany of Faith"], [[50,20]], 'wargear'],
+    [["Catechism of Fire"], [[130,10]], 'wargear'],
+    [["Mantra of Strength"], [[100,0]], 'wargear'],
+    [["Canticle of Hate"], [[100,20]], 'wargear'],
+    [["Recitation of Focus"], [[200,5]], 'wargear'],
+    [["Hammer of Wrath"], [[90,15]], 'wargear'],
+    [["Aura of Dread"], [[100,10]], 'wargear'],
+    [["Indomitable Fury"], [[30,30]], 'wargear'],
+    [["Emperor's Wrath"], [[200,10]], 'wargear'],
+    [["Telekine Dome"], [[100,20]], 'wargear'],
+    [["Psychic Mastery"], [[100,30]], 'wargear'],
+    [["Fury of the Ancients"], [[130,20]], 'wargear'],
+    [["Might of Heroes"], [[90,10]], 'wargear'],
+    [["Assault Cannon/Power Fist","Assault Cannon","Power Fist"], [[300,30]], 'wargear'],
+    [["Thunder Hammer/Storm Shield","Thunder Hammer","Storm Shield"], [[130,20]], 'wargear'],
+    [["Storm Bolter/Power Sword","Storm Bolter","Power Sword"], [[200,0]], 'wargear'],
+    [["Adamantine Cuirass"], [[130,0]], 'wargear'],
+    [["Weapons of the First Legion"], [[100,10]], 'wargear'],
+    [["Teleport Beacon"], [[150,25]], 'wargear'],
+    [["Iron Resolve"], [[90,10]], 'wargear'],
+    [["Calibanite Knight"], [[120,10]], 'wargear'],
+    [["Fear Made Manifest"], [[130,20]], 'wargear'],
+    [["Ancient Fury"], [[0,0]], 'research'],
+    [["Armoured Spearhead"], [[0,0]], 'research'],
+    [["Armoured Wrath"], [[0,0]], 'research'],
+    [["Devastating Charge"], [[0,0]], 'research'],
+    [["Reinforced Bulwarks"], [[0,0]], 'research'],
+    [["Adaptive Strategy"], [[0,0]], 'research'],
+    [["Enhanced Physiology","Armour 6"], [[0,0]], 'research'],
+    [["Guerilla Tactics"], [[0,0]], 'research'],
+    [["Take And Hold"], [[0,0]], 'research'],
+    [["Vanguard Tactics"], [[0,0]], 'research'],
+    [["Burning Hatred"], [[0,0]], 'research'],
+    [["Fury of the First Company"], [[0,0]], 'research'],
+    [["Heroes of the Chapter"], [[0,0]], 'research'],
+    [["Terrifying Efficiency"], [[0,0]], 'research'],
+    [["Battle Drill Recall"], [[0,0]], 'research'],
+    [["Lightning Deployment"], [[0,0]], 'research'],
+    [["Not One Backwards Step"], [[0,0]], 'research'],
+    [["Orbital Onslaught"], [[0,0]], 'research'],
+    [["Rapid Embarkation"], [[0,0]], 'research'],
+    [["Blitzing Fusillade"], [[0,0]], 'research'],
+    [["War-Tempered Artifice"], [[0,0]], 'research'],
+  ],
+  'Orks': [
+    [["Gretchin","Grots"], [[50,0]], 'unit'],
+    [["Shoota Boyz","Shootas","Shoota Mob"], [[160,0],[120,0],[80,0]], 'unit'],
+    [["Slugga Boyz","Sluggas","Slugga Mob","Boyz"], [[160,0],[120,0],[80,0]], 'unit'],
+    [["Stormboyz","Storm Boyz"], [[210,5]], 'unit'],
+    [["Flash Gitz","Gitz"], [[250,25]], 'unit'],
+    [["Meganobz","Mega Nobz","Megas"], [[350,40]], 'unit'],
+    [["Beast Snagga Boyz","Snaggas","Snagga Boyz","Beast Snaggas"], [[150,15]], 'unit'],
+    [["Bomb Squig Horde","Bomb Squigs","Squigs"], [[50,25]], 'unit'],
+    [["Squighog Boyz","Squighogs","Hogs"], [[250,20]], 'unit'],
+    [["Wurrboy","Weirdboy"], [[200,30]], 'unit'],
+    [["Mekboy","Mek"], [[100,10]], 'unit'],
+    [["Deffkoptas","Koptas","Deffkopta"], [[300,20]], 'unit'],
+    [["Deff Dread","Dread"], [[430,40]], 'unit'],
+    [["Gunwagon","Battlewagon"], [[500,50]], 'unit'],
+    [["Gorkanaut","Naut"], [[800,100],[1000,120]], 'unit'],
+    [["Warboss","Gorgutz","Warboss Gorgutz"], [[400,30]], 'commander'],
+    [["Beastboss","Guzcutta","Beastboss Guzcutta","Beastboss on foot"], [[375,20]], 'commander'],
+    [["Beastboss on Squigosaur","Guzcutta on Squigosaur","Squigosaur Boss","Mounted Guzcutta"], [[550,40]], 'commander'],
+    [["Buzzsnap"], [[400,20]], 'unit'],
+    [["Mega Bossbunka","Bossbunka"], [[300,20]], 'building'],
+    [["Boyz Fort","Fort"], [[150,0]], 'building'],
+    [["Beast Snagga Hut","Snagga Hut","Hut","BSH"], [[100,5]], 'building'],
+    [["Scrap 'Eap","Scrap Heap","Scrapheap"], [[200,35]], 'building'],
+    [["Mekboy Workshop","Mek Workshop","Workshop"], [[150,35]], 'building'],
+    [["Waaagh! Banner","Banner"], [[70,0]], 'economy'],
+    [["Generata","Generator","Gen"], [[150,0],[120,0]], 'economy'],
+    [["Listenin' Shack I","Listenin' Shack","Listening Shack","Shack"], [[100,10]], 'economy'],
+    [["Listenin' Shack II","Shack II"], [[200,10]], 'economy'],
+    [["Listenin' Shack III","Shack III"], [[300,30]], 'economy'],
+    [["Mek Gun","Kustom Mega-Kannon turret"], [[400,35]], 'defence'],
+    [["Bomb Squig Pen","Squig Pen"], [[250,40]], 'defence'],
+    [["Cuvva"], [[50,0]], 'defence'],
+    [["Big Shoota"], [[30,0],[150,0]], 'wargear'],
+    [["Burna"], [[30,0]], 'wargear'],
+    [["Boss Nob","Nob"], [[10,5]], 'wargear'],
+    [["Mobbin' Up I","Mobbin' Up","Mob Up"], [[50,0],[70,0],[150,0],[100,10],[90,5],[80,5]], 'upgrade'],
+    [["Mobbin' Up II","Mobbin' Up 2"], [[50,0],[70,0],[250,0],[200,20],[180,10]], 'upgrade'],
+    [["Thump Gun","Thump Guns"], [[20,5]], 'wargear'],
+    [["Kombi-Skorcha"], [[50,0]], 'wargear'],
+    [["Kombi-Rokkit Launcha","Kombi-Rokkit"], [[60,3]], 'wargear'],
+    [["Killsaws"], [[90,0]], 'wargear'],
+    [["Skorchas"], [[60,0]], 'wargear'],
+    [["Rokkit Launchas","Rokkits"], [[50,20]], 'wargear'],
+    [["Kustom Mega-Blastas","Mega-Blastas"], [[90,10]], 'wargear'],
+    [["Killkannon"], [[70,15]], 'wargear'],
+    [["Zzap Gun","Zap Gun"], [[90,20]], 'wargear'],
+    [["Kustom Mega-Blasta"], [[150,10]], 'wargear'],
+    [["Twin Big Shoota"], [[200,40]], 'wargear'],
+    [["Kustom Shokk Rifle","Shokk Rifle"], [[200,10]], 'wargear'],
+    [["Flashy Stikkbombz"], [[230,20]], 'wargear'],
+    [["Ded 'Ard Armour"], [[200,0]], 'wargear'],
+    [["'Ard as Nails"], [[100,10]], 'wargear'],
+    [["Might is Right"], [[150,30]], 'wargear'],
+    [["Kunnin' but Brutal"], [[200,10]], 'wargear'],
+    [["'Uge Beastchoppa/Big Slugga","'Uge Beastchoppa","Big Slugga"], [[200,10]], 'wargear'],
+    [["Beast Hammer/Thump Gun","Beast Hammer","Thump Gun"], [[130,5]], 'wargear'],
+    [["Beastchoppa/Kustom Shoota","Beastchoppa","Kustom Shoota"], [[100,0]], 'wargear'],
+    [["Cybork Strength"], [[150,15]], 'wargear'],
+    [["Bosspole"], [[100,15],[130,20]], 'wargear'],
+    [["Bigkilla Boss"], [[50,10],[150,0]], 'wargear'],
+    [["Beastgob"], [[80,40]], 'wargear'],
+    [["Beastchoppa/Thump Gun","Beastchoppa","Thump Gun"], [[120,10]], 'wargear'],
+    [["Beast Hammer/Bigga Thump Gun","Beast Hammer","Bigga Thump Gun"], [[180,30]], 'wargear'],
+    [["Beast Hammer/Kustom Shoota","Beast Hammer","Kustom Shoota"], [[220,40]], 'wargear'],
+    [["Beastchoppa/Big Slugga","Beastchoppa","Big Slugga"], [[100,0]], 'wargear'],
+    [["Ferocious Roar"], [[150,20]], 'wargear'],
+    [["Single-Minded Predator"], [[100,30]], 'wargear'],
+    [["'Ere We Go!"], [[150,0]], 'wargear'],
+    [["'Arder Armour"], [[0,0]], 'research'],
+    [["Beast Snagga Teef"], [[0,0]], 'research'],
+    [["Monster Hunterz"], [[0,0]], 'research'],
+    [["Orky Outriderz"], [[0,0]], 'research'],
+    [["Ded 'Ard"], [[0,0]], 'research'],
+    [["Extra Teef"], [[0,0]], 'research'],
+    [["Get Stuck In!"], [[0,0]], 'research'],
+    [["More Dakka!"], [[0,0]], 'research'],
+    [["Skarboyz"], [[0,0]], 'research'],
+    [["Bigga Waaagh!"], [[0,0]], 'research'],
+    [["Da Green Tide","Green Tide"], [[0,0]], 'research'],
+    [["Dakka Storm"], [[0,0]], 'research'],
+    [["Ded Choppy!"], [[0,0]], 'research'],
+    [["Mob Rule"], [[0,0]], 'research'],
+    [["'Ard Case"], [[0,0]], 'research'],
+    [["Extra Gubbinz"], [[0,0]], 'research'],
+    [["Grot Oilers"], [[0,0]], 'research'],
+    [["Loadsa Scrap!"], [[0,0]], 'research'],
+    [["Boyz To Da Front!"], [[0,0]], 'research'],
+    [["Orky Know-Wotz"], [[0,0]], 'research'],
+    [["Unstoppable Momentum"], [[0,0]], 'research'],
+  ],
+  'Necrons': [
+    [["Canoptek Scarabs","Scarabs"], [[6,0]], 'unit'],
+    [["Necron Warriors","Warriors"], [[12,0]], 'unit'],
+    [["Immortals"], [[20,0]], 'unit'],
+    [["Deathmarks"], [[30,0]], 'unit'],
+    [["Triarch Stalker","Stalker"], [[45,0]], 'unit'],
+    [["Lychguards","Lychguard"], [[50,0]], 'unit'],
+    [["Monolith"], [[120,0]], 'unit'],
+    [["C'tan Shard of the Void Dragon","C'tan","C'tan Shard","Void Dragon"], [[150,0]], 'unit'],
+    [["Skorpekh Destroyers","Skorpekhs","Destroyers"], [[40,0]], 'unit'],
+    [["Lokhust Heavy Destroyer","Heavy Destroyer","Lokhust"], [[60,0]], 'unit'],
+    [["Canoptek Spyder","Spyder"], [[25,0]], 'unit'],
+    [["Canoptek Wraiths","Wraiths"], [[55,0]], 'unit'],
+    [["Canoptek Doomstalker","Doomstalker"], [[110,0]], 'unit'],
+    [["Chronomancer","Chronomancer Thothmek","Thothmek"], [[45,0]], 'commander'],
+    [["Skorpekh Lord","Skorpekh Lord Ahmnok","Ahmnok"], [[60,0]], 'commander'],
+    [["Tomb Citadel I","Tomb Citadel","Citadel"], [[0,0]], 'building'],
+    [["Tomb Citadel II","Citadel II","Tier 2"], [[15,0]], 'upgrade'],
+    [["Tomb Citadel III","Citadel III","Tier 3"], [[55,0]], 'upgrade'],
+    [["Tomb Citadel IV","Citadel IV","Tier 4"], [[80,0]], 'upgrade'],
+    [["Convergence of Dominion","Convergence","Convergence of the Dominion"], [[7,0]], 'economy'],
+    [["Protocol Relay I","Protocol Relay","Relay","Relay I"], [[10,0]], 'economy'],
+    [["Protocol Relay II","Relay II"], [[15,0]], 'economy'],
+    [["Protocol Relay III","Relay III"], [[15,0]], 'economy'],
+    [["Power Crucible","Crucible","power generator"], [[10,0]], 'economy'],
+    [["Canoptek Foundry","Foundry"], [[20,0]], 'building'],
+    [["Destroyer Crypt","Crypt"], [[15,0]], 'building'],
+    [["Resurrection Gallery","Gallery"], [[25,0]], 'building'],
+    [["Sentry Pylon","Pylon","Sentry Pylon (Heat Cannon)"], [[50,0]], 'defence'],
+    [["Gauss Exterminator","Sentry Pylon: Gauss Exterminator"], [[15,0]], 'upgrade'],
+    [["Gauss Pylon"], [[120,0]], 'defence'],
+    [["Tomb Pylon","Pylon"], [[0,0]], 'economy'],
+    [["Gauss Reapers"], [[7,0]], 'wargear'],
+    [["Undying Legions I"], [[4,0],[2,0],[5,0],[8,0],[15,0]], 'wargear'],
+    [["Undying Legions II"], [[4,0],[2,0],[8,0],[10,0],[14,0],[25,0]], 'wargear'],
+    [["Tesla Carbines"], [[8,0]], 'wargear'],
+    [["Hyperphase Reap-Blade"], [[4,0]], 'wargear'],
+    [["Particle Caster"], [[3,0]], 'wargear'],
+    [["Transdimensional Beamer"], [[7,0]], 'wargear'],
+    [["Combat Protocols"], [[10,0]], 'wargear'],
+    [["Swarm Fabrication"], [[15,0]], 'wargear'],
+    [["Enmitic Exterminator"], [[15,0]], 'wargear'],
+    [["Gauss Destructor"], [[20,0]], 'wargear'],
+    [["Heat Ray: Dispersed","Heat Ray"], [[10,0]], 'wargear'],
+    [["Twin Heavy Gauss Cannon"], [[15,0]], 'wargear'],
+    [["Reanimation Crypts"], [[10,0]], 'wargear'],
+    [["Cynosure of Eradication"], [[15,0]], 'wargear'],
+    [["Canoptek Vault Protocols"], [[30,0]], 'wargear'],
+    [["Autodivinator"], [[15,0]], 'wargear'],
+    [["Metalodermal Tesla Weave"], [[15,0]], 'wargear'],
+    [["Photonic Transubjector"], [[10,0]], 'wargear'],
+    [["Dimensional Sanctum"], [[15,0]], 'wargear'],
+    [["Chronometron"], [[20,0]], 'wargear'],
+    [["Interdimensional Oubliette","Oubliette"], [[50,0]], 'wargear'],
+    [["Protocol of the Eternal Revenant"], [[27,0]], 'wargear'],
+    [["Eternal Madness"], [[14,0]], 'wargear'],
+    [["Twin Hyperphase Harvesters"], [[8,0]], 'wargear'],
+    [["Twin Flensing Claws"], [[15,0]], 'wargear'],
+    [["Flensing Claw/Hyperphase Harvester","Flensing Claw","Hyperphase Harvester"], [[10,0]], 'wargear'],
+    [["Hyperphase Blade"], [[24,0]], 'wargear'],
+    [["Ingrained Superiority"], [[22,0]], 'wargear'],
+    [["Engrammatic Imprinting"], [[0,0]], 'research'],
+    [["Territorial Imperative"], [[0,0]], 'research'],
+    [["Relentless Expansion"], [[0,0]], 'research'],
+    [["Superior Necrodermis"], [[0,0]], 'research'],
+    [["Accelerated Wakening"], [[0,0]], 'research'],
+    [["Nanoassembly Protocols"], [[0,0]], 'research'],
+    [["Unyielding Armaments"], [[0,0]], 'research'],
+    [["Oblivion's Call"], [[0,0]], 'research'],
+    [["Relentless Onslaught"], [[0,0]], 'research'],
+    [["Rapid Reanimation"], [[0,0]], 'research'],
+    [["Undying Legions"], [[0,0]], 'research'],
+  ],
+  'Adeptus Mechanicus': [
+    [["Cybernetica Datasmith","Datasmith"], [[90,0]], 'unit'],
+    [["Skitarii Rangers","Rangers"], [[100,0]], 'unit'],
+    [["Skitarii Vanguards","Vanguards","Vanguard"], [[100,0]], 'unit'],
+    [["Sicarian Ruststalkers","Ruststalkers","Sicarians"], [[300,35]], 'unit'],
+    [["Ironstrider Ballistarius","Ironstrider","Ballistarius"], [[370,30]], 'unit'],
+    [["Kataphron Breachers","Breachers","Kataphrons"], [[190,15]], 'unit'],
+    [["Kataphron Destroyers","Kataphron Destroyer","Kataphrons"], [[190,15]], 'unit'],
+    [["Corpuscarii Electro-priests","Electro-priests","Corpuscarii"], [[250,20]], 'unit'],
+    [["Kastelan Robot Maniple","Kastelans","Kastelan Robots"], [[400,50]], 'unit'],
+    [["Onager Dunecrawler","Onager","Dunecrawler"], [[550,60]], 'unit'],
+    [["Skorpius Disintegrator","Skorpius","Disintegrator"], [[620,110]], 'unit'],
+    [["Knight Castellan","Knight","Castellan"], [[1000,380]], 'unit'],
+    [["Skitarii Marshal","Marshal","Skitarii Marshal Sek-Ix-23","Sek-Ix-23"], [[370,30]], 'commander'],
+    [["Technoarcheologist","Technoarcheologist Potentia-Delta-9","Potentia-Delta-9","Techno"], [[400,35]], 'commander'],
+    [["Dominus Forgeshrine","Forgeshrine","Dominus Forge Shrine"], [[400,0]], 'building'],
+    [["War Cohort Altar","Altar"], [[85,0]], 'building'],
+    [["Omnissian Cult","Cult"], [[120,10]], 'building'],
+    [["War Cohort Armoury","Armoury","Armory"], [[275,25]], 'building'],
+    [["Cogitator Relay","Relay","Noosphere relay"], [[50,0]], 'building'],
+    [["Sensorium I","Sensorium"], [[150,10]], 'economy'],
+    [["Sensorium II"], [[150,20]], 'economy'],
+    [["Sensorium III"], [[150,30]], 'economy'],
+    [["Thermic Plasma Regulator","Regulator","TPR","power generator"], [[150,0]], 'economy'],
+    [["Cognis Weapon Platform","CWP","turret","Cognis Heavy Stubber platform"], [[200,20]], 'defence'],
+    [["Emanatus Field Generator","Emanatus","Ignatus Field Generator","field generator"], [[45,10]], 'defence'],
+    [["Void Shield Generator","Void Shield"], [[425,75]], 'defence'],
+    [["Drop Keep"], [[1000,380]], 'building'],
+    [["Cognis Heavy Stubbers"], [[100,0]], 'upgrade'],
+    [["Cognis Flamers"], [[150,5],[20,0]], 'upgrade'],
+    [["Cognis Lascannons"], [[50,20]], 'upgrade'],
+    [["Plasma Culverins"], [[100,10],[20,0]], 'upgrade'],
+    [["Transuranic Arquebus","Arquebus"], [[20,1]], 'wargear'],
+    [["Force Augmentation I","FA1"], [[70,0],[50,5],[70,5],[90,5]], 'wargear'],
+    [["Force Augmentation II","FA2"], [[70,0],[70,10],[100,0],[90,10],[90,5]], 'wargear'],
+    [["Plasma Caliver"], [[20,2],[150,35],[150,10]], 'wargear'],
+    [["Torsion Cannon/Hydraulic Claw","Torsion Cannon","Hydraulic Claw"], [[25,0]], 'wargear'],
+    [["Heavy Phosphor Blaster"], [[60,5]], 'wargear'],
+    [["Incendine Combustor"], [[35,0]], 'wargear'],
+    [["Doctrina Wafer Exchange"], [[60,0]], 'wargear'],
+    [["Twin Cognis Autocannon"], [[60,0]], 'wargear'],
+    [["Twin Cognis Lascannon"], [[80,15]], 'wargear'],
+    [["Daedalus Missile Launcher"], [[40,5]], 'wargear'],
+    [["Eradication Beamer"], [[30,0]], 'wargear'],
+    [["Neutron Laser"], [[40,15]], 'wargear'],
+    [["Belleros Energy Cannon"], [[30,20]], 'wargear'],
+    [["Ferrumite Cannon"], [[50,0]], 'wargear'],
+    [["Directed Binharic Entanglement"], [[90,15]], 'wargear'],
+    [["Battlefield Processing Cortex"], [[100,0]], 'wargear'],
+    [["Cantic Thrallnet"], [[80,10]], 'wargear'],
+    [["Hardened Commander"], [[150,0]], 'wargear'],
+    [["Multi-Tasking Cortex"], [[130,5]], 'wargear'],
+    [["Arc Rifle"], [[120,20]], 'wargear'],
+    [["Radium Serpenta/Control Stave","Radium Serpenta","Control Stave"], [[100,0]], 'wargear'],
+    [["Taser Goad/Phosphor Blast Pistol","Taser Goad","Phosphor Blast Pistol"], [[100,0]], 'wargear'],
+    [["Cognis Flamer"], [[70,20]], 'wargear'],
+    [["Voltagheist Shock"], [[100,25]], 'wargear'],
+    [["Overloaded Safeguards"], [[120,0]], 'wargear'],
+    [["Master of Machines"], [[50,20]], 'wargear'],
+    [["Self-Repair Mechanisms"], [[100,30]], 'wargear'],
+    [["Servo-Arc Claw"], [[100,0]], 'wargear'],
+    [["Eradication Pistol"], [[150,0]], 'wargear'],
+    [["Mechadendrites"], [[150,0]], 'wargear'],
+    [["Phosphor Blaster"], [[160,20]], 'wargear'],
+    [["Scriptural Prognosis"], [[0,0]], 'research'],
+    [["Battle Codifier I"], [[0,0]], 'research'],
+    [["Battle Codifier II"], [[0,0]], 'research'],
+    [["Battle Codifier III"], [[0,0]], 'research'],
+    [["Optimised Fabrication"], [[0,0]], 'research'],
+    [["Autosermon of Deployment"], [[0,0]], 'research'],
+    [["Repair Protocols"], [[0,0]], 'research'],
+    [["Battle Maniple Mobilisation"], [[0,0]], 'research'],
+    [["Greater Battle Maniple Mobilisation"], [[0,0]], 'research'],
+    [["Inloaded Lethality"], [[0,0]], 'research'],
+    [["Sicarian Cohort Expansion"], [[0,0]], 'research'],
+    [["Greater Sicarian Cohort Expansion"], [[0,0]], 'research'],
+    [["Hardened Machine Spirit"], [[0,0]], 'research'],
+    [["Bulwark Imperative"], [[0,0]], 'research'],
+    [["Canticles of Battle"], [[0,0]], 'research'],
+    [["Battle Servitor Production"], [[0,0]], 'research'],
+    [["Greater Battle Servitor Production"], [[0,0]], 'research'],
+    [["Electromartyrs"], [[0,0]], 'research'],
+    [["Sanctified Electromartyrs"], [[0,0]], 'research'],
+    [["Enhanced Bionics"], [[0,0]], 'research'],
+    [["Maniple Expansion"], [[0,0]], 'research'],
+    [["Greater Maniple Expansion"], [[0,0]], 'research'],
+    [["Autosavant Spirits"], [[0,0]], 'research'],
+    [["Auto-Divinatory Targeting"], [[0,0]], 'research'],
+  ],
+};
+/* per-faction resource rules */
+const FACTION_CFG = {
+  'Necrons': {res: {req: 'Dominion', power: null}, small: true, discount: 0.5},             // Power Nodes / Crucibles cut Dominion prices up to 50%
+  'Adeptus Mechanicus': {discount: 0.7, discountKinds: ['unit', 'commander']},              // Noosphere level cuts unit prices up to 70%
+};
+const facCfg = (fac = curBuild()?.faction) => FACTION_CFG[fac] || {};
+const resName = k => facCfg().res?.[k] ?? (k === 'req' ? 'Requisition' : 'Power');
+const usesPower = () => facCfg().res?.power !== null;
+const minDrop = k => k === 'power' ? 3 : facCfg().small ? 2 : settings.spendThreshold;   // smallest drop that counts as a purchase
+const normWords = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
+  .map(w => w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w).join(' ');
+const PRICES = {};
+for (const [fac, rows] of Object.entries(PRICE_DATA))
+  PRICES[fac] = rows.map(([names, prices, kind]) => ({name: names[0], keys: [...new Set(names.map(normWords))], prices, req: prices[0][0], power: prices[0][1], kind}));
+const BUY_VERB = /\b(upgrade|equip|wargear|purchase|attach|research|unlock)/i;
+function priceFor(text, faction) {
+  const list = PRICES[faction]; if (!list || !text) return null;
+  const t = ' ' + normWords(String(text).replace(/\([^)]*\)/g, ' ')) + ' ';
+  const lm = t.search(/ (at|from|in|on|near|beside|next to|by|toward|towards|to extend|for) /), cut = lm < 0 ? Infinity : lm;   // names that only appear after "at HQ", "on a point"… are places, not purchases
+  let best = [], bestScore = 0;
+  for (const it of list) for (const k of it.keys) {
+    const at = t.indexOf(' ' + k + ' '); if (at < 0 || at >= cut) continue;
+    // longer (more specific) names win; an upgrade/wargear/research name wins when the step says "upgrade/equip/…"
+    const score = k.length + ((it.kind === 'upgrade' || it.kind === 'wargear' || it.kind === 'research') && BUY_VERB.test(text) ? 100 : 0);
+    if (score > bestScore) { best = [it]; bestScore = score; } else if (score === bestScore && !best.includes(it)) best.push(it);
+  }
+  if (!best.length) return null;
+  if (best.length === 1) return best[0];
+  // same name used by several items (e.g. "Thunder Hammer" on different squads): accept any of their prices
+  let prices = best.flatMap(it => it.prices).filter((p, i, a) => a.findIndex(q => q[0] === p[0] && q[1] === p[1]) === i);
+  if (prices.some(p => p[0] || p[1])) prices = prices.filter(p => p[0] || p[1]);
+  return {...best[0], prices, req: prices[0][0], power: prices[0][1]};
+}
+const priceCache = new WeakMap();
+function autoPrice(st, faction) {
+  if (!st || st.cat === 'action' || st.advance === 'time') return null;   // "capture points", "select commander"… aren't purchases
+  const b = curBuild(); if (b?.classic) return null;                   // original-game builds: no DoW IV prices
+  faction ??= b?.faction;
+  let c = priceCache.get(st);
+  if (!c || c.text !== st.text || c.faction !== faction) { c = {text: st.text, faction, p: priceFor(st.text, faction)}; priceCache.set(st, c); }
+  return c.p;
+}
+const typedCost = st => st && (numOrNull(st.req) != null || numOrNull(st.power) != null);
 
 /* ============ preset builds (editable copies) ============ */
 const S = (t, text, detail = '', o = {}) => ({time: parseTime(t), text, detail, req: o.req ?? null, power: o.power ?? null, advance: o.adv || 'auto', cat: o.cat || 'unit'});
@@ -313,7 +728,7 @@ const ACT = (t, text, detail) => S(t, text, detail, {adv: 'time', cat: 'action'}
 const BLD = (t, text, detail, o = {}) => S(t, text, detail, {cat: 'building', ...o});
 const RES = (t, text, detail, o = {}) => S(t, text, detail, {cat: 'research', ...o});
 const PRESETS = [
-  {id:'p-sm-std', preset:true, name:'Scout Opener → Tactical Push', faction:'Space Marines', matchup:'1v1 · Any', author:'Template',
+  {id:'p-sm-std', preset:true, classic:true, name:'Scout Opener → Tactical Push', faction:'Space Marines', matchup:'1v1 · Any', author:'Template',
    notes:'Standard map-control opener: fast scouts grab points while the Servitor gets the Chapel-Barracks up. Adjust timings to your map.',
    steps:[
     S('0:00','Queue a Servitor at HQ','A second builder speeds up the whole opening.',{cat:'economy'}),
@@ -378,7 +793,218 @@ STRATEGY: Keep Intercessors spread out and preserve veteran squads. Use Bladegua
     RES(null,'Research Armoured Wrath (Armoury)','Late game'),
     S(null,'Optional: train Outriders (Armoury)','Late game: then keep infantry and vehicle research going.',{req:450,power:15}),
    ]},
-  {id:'p-csm-std', preset:true, name:'Cultist Cap → Marine Core', faction:'Chaos Space Marines', matchup:'1v1 · Any', author:'Template',
+  {id:'p-sm-outrider-dow4', preset:true, name:'Chaplain Outrider Raid (Double Infiltrator → Armoury)', faction:'Space Marines', matchup:'1v1 · Ranked tempo raid', author:'dow4tactics.wiki',
+   notes:`HOW IT TRACKS: prices come from the built-in Dawn of War IV price list (community wikis, Dec 2026). When your resources drop by a step's price, that step is ticked off. Research only costs time, so research steps tick off once you buy the next thing after them.
+
+SOURCE: https://dow4tactics.wiki/builds/space-marines-build-order (Hotfix 1.0.6, checked 9 Dec 2026). Times assume a Medium lobby start (400 Requisition / 30 Power). In Ranked you start with 0 Power, so steps that cost Power come a little later.
+
+STRONG vs Adeptus Mechanicus relay chains and greedy Necron expansions. WEAK vs massed anti-cavalry gunlines if you dive in head-on.`,
+   steps:[
+    ACT('0:00','Pick Chaplain Ezrael as your commander','In the lobby, before the match.'),
+    S('0:00','Train an Infiltrator Squad','Chapter Keep. With your starting squad that makes two.'),
+    ACT('0:00','Infiltrators: capture a Requisition Point',''),
+    ACT('0:41','Capture a second Requisition Point and a Power Node',''),
+    BLD('0:41','Build a Power Generator','On the Power Node.',{cat:'economy'}),
+    BLD('0:50','Build a second Power Generator','On your next Power Node.',{cat:'economy'}),
+    BLD('0:58','Build an Auspex Shrine','On a Requisition Point.',{cat:'economy'}),
+    BLD('1:54','Build an Armoury',''),
+    S('2:53','Train an Outrider Squad (Armoury)',''),
+    RES('2:53','Research Devastating Charge (Armoury)','Research only takes time.'),
+    S('4:09','Recruit the Chaplain (Chapter Keep)',''),
+    S('5:40','Train a second Outrider Squad',''),
+    BLD('5:40','Build a Thunderhawk Relay',''),
+   ]},
+  {id:'p-sm-invictor-dow4', preset:true, name:'Chapel Barracks → Armour 6 & Invictor', faction:'Space Marines', matchup:'1v1 · Infantry & walker timing', author:'dow4tactics.wiki',
+   notes:`HOW IT TRACKS: prices come from the built-in Dawn of War IV price list (community wikis, Dec 2026). When your resources drop by a step's price, that step is ticked off. Research only costs time, so research steps tick off once you buy the next thing after them.
+
+SOURCE: https://dow4tactics.wiki/builds/space-marines-build-order (Hotfix 1.0.6, checked 9 Dec 2026). Commander: Captain Cyrus or the Chief Librarian. Times assume a Medium lobby start (400 / 30).
+
+STRONG vs Ork Boyz and Stormboyz swarms. WEAK vs fast anti-walker focus.`,
+   steps:[
+    ACT('0:00','Pick Captain Cyrus (or the Chief Librarian) as your commander','In the lobby.'),
+    BLD('0:00','Build Chapel Barracks',''),
+    ACT('0:00','Infiltrators: capture a Requisition Point',''),
+    S('0:31','Train an Infiltrator Squad',''),
+    RES('0:31','Research Enhanced Physiology (Chapel Barracks)','"Armour 6". Research only takes time.'),
+    S('1:36','Train an Intercessor Squad (Chapel Barracks)',''),
+    ACT('1:36','Capture a Requisition Point and a Power Node',''),
+    BLD('2:08','Build a Power Generator','',{cat:'economy'}),
+    BLD('2:08','Build an Auspex Shrine','',{cat:'economy'}),
+    RES('2:41','Add the Vanguard Attachment (Chapel Barracks)','Unlocks the Invictor and Eliminators.'),
+    RES('2:41','Research Take and Hold (Chapel Barracks)','Research only takes time.'),
+    S('3:48','Train an Invictor Tactical Warsuit',''),
+    S('4:40','Recruit the Captain (Chapter Keep)',''),
+   ]},
+  {id:'p-ork-snagga-dow4', preset:true, name:'Gretchin Eco → Snaggas & Squighog Rush', faction:'Orks', matchup:'1v1 · Ranked cavalry swarm', author:'dow4tactics.wiki',
+   notes:`HOW IT TRACKS: prices come from the built-in Dawn of War IV price list (community wikis, Dec 2026). When your resources drop by a step's price, that step is ticked off. Research only costs time, so research steps tick off once you buy the next thing after them.
+
+SOURCE: https://dow4tactics.wiki/builds/orks-build-order (Hotfix 1.0.6, checked 9 Dec 2026). Commander: Beastboss Guzcutta. Times assume a Medium lobby start (400 Requisition / 30 Power). In Ranked (0 Power) the Hut moves to 0:20 and the first Snaggas to 0:49.
+WAAAGH!: the levels in the notes unlock things but are never spent.
+
+STRONG vs Adeptus Mechanicus gunlines and slow Necron openers. WEAK vs Space Marine Bladeguard plus Hammerfall Bunker chokes.`,
+   steps:[
+    ACT('0:00','Pick Beastboss Guzcutta as your commander','In the lobby.'),
+    S('0:00','Train Gretchin','1 of 3.',{cat:'economy'}),
+    S('0:00','Train Gretchin #2','',{cat:'economy'}),
+    S('0:00','Train Gretchin #3','',{cat:'economy'}),
+    BLD('0:00','Build a Beast Snagga Hut',''),
+    ACT('0:00','Capture a Requisition Point and a Power Node',''),
+    BLD('0:26','Build a Generata','On the Power Node.',{cat:'economy'}),
+    ACT('0:26','Capture two more Requisition Points',''),
+    S('0:35','Train Beast Snagga Boyz',''),
+    RES('0:35',"Research 'Arder Armour (Beast Snagga Hut)",'Research only takes time.'),
+    S('1:05','Train a second Beast Snagga Boyz squad',''),
+    BLD('1:05','Build a Waaagh! Banner','',{cat:'economy'}),
+    BLD('1:40','Build a second Generata','',{cat:'economy'}),
+    BLD('1:40',"Build a Listenin' Shack",'On a Requisition Point.',{cat:'economy'}),
+    S('2:16','Train Squighog Boyz',''),
+    RES('2:16','Equip Thump Guns on the Beast Snagga Boyz','Needs 5 Waaagh!.'),
+    S('3:30','Train Beastboss on Squigosaur','Needs 18 Waaagh!.'),
+    S('4:27','Train a second Squighog Boyz squad',''),
+    BLD('4:27','Build a Boyz Fort',''),
+    RES('4:27','Research Monster Hunterz (Beast Snagga Hut)','Needs 28 Waaagh!. Research only takes time.'),
+   ]},
+  {id:'p-ork-gitz-dow4', preset:true, name:'Boyz Fort Flash Gitz → Gunwagon', faction:'Orks', matchup:'1v1 · Ranged dakka & armour', author:'dow4tactics.wiki',
+   notes:`HOW IT TRACKS: prices come from the built-in Dawn of War IV price list (community wikis, Dec 2026). When your resources drop by a step's price, that step is ticked off. Research only costs time, so research steps tick off once you buy the next thing after them.
+
+SOURCE: https://dow4tactics.wiki/builds/orks-build-order (Hotfix 1.0.6, checked 9 Dec 2026). Commander: Warboss Gorgutz. Times assume a Medium lobby start (400 / 30). Loadsa Scrap! makes buildings 20% cheaper once it finishes (about 3:03).
+
+STRONG vs Space Marine heavy infantry and turret lines. WEAK vs early multi-lane cavalry harass before the Scrap 'Eap is up.`,
+   steps:[
+    ACT('0:00','Pick Warboss Gorgutz as your commander','In the lobby.'),
+    S('0:00','Train Gretchin','1 of 2.',{cat:'economy'}),
+    S('0:00','Train Gretchin #2','',{cat:'economy'}),
+    BLD('0:00','Build a Boyz Fort',''),
+    BLD('0:00','Build a Waaagh! Banner','',{cat:'economy'}),
+    ACT('0:00','Capture a Requisition Point and a Power Node',''),
+    S('0:28','Train Stormboyz',''),
+    RES('0:28','Research More Dakka! (Boyz Fort)','Research only takes time.'),
+    ACT('0:28','Capture another Requisition Point',''),
+    BLD('0:55','Build a Generata','',{cat:'economy'}),
+    BLD('1:34','Build a second Generata','',{cat:'economy'}),
+    BLD('1:34',"Build a Listenin' Shack",'',{cat:'economy'}),
+    S('2:14','Train Flash Gitz','Needs 10 Waaagh!.'),
+    BLD('2:43',"Build a Scrap 'Eap",'Needs 10 Waaagh!.'),
+    RES('2:43',"Research Loadsa Scrap! (Scrap 'Eap)",'Done about 3:03: buildings get 20% cheaper.'),
+    S('3:57','Train the Warboss','Needs 18 Waaagh!.'),
+    S('3:57','Train a Mekboy',''),
+    S('5:17','Train a Gunwagon','Needs 40 Waaagh!.'),
+   ]},
+  {id:'p-nec-boom-dow4', preset:true, name:'Multi-Scarab Matrix Boom → Immortals & Spyder', faction:'Necrons', matchup:'1v1 · Ranked Dominion macro', author:'dow4tactics.wiki',
+   notes:`HOW IT TRACKS: prices come from the built-in Dawn of War IV price list (community wikis, Dec 2026). When your resources drop by a step's price, that step is ticked off. Research only costs time, so research steps tick off once you buy the next thing after them.
+
+NECRONS: the only number on screen is Dominion. Draw (or auto-find) one box around it; there's no Power box. Holding Power Nodes and building Power Crucibles makes everything cheaper (up to half price), and the coach allows for that.
+
+SOURCE: https://dow4tactics.wiki/builds/necrons-build-order (Hotfix 1.0.6, checked 9 Dec 2026). Commander: Chronomancer Thothmek. Times assume a Medium lobby start (30 Dominion). In Ranked (20 Dominion) the first Convergence comes at about 0:14, or skip one Scarab to start it at 0:00.
+
+STRONG vs macro Space Marines and defensive Adeptus Mechanicus. WEAK vs all-in Squighog or Outrider raids on unprotected Convergences.`,
+   steps:[
+    ACT('0:00','Pick Chronomancer Thothmek as your commander','In the lobby.'),
+    S('0:00','Train Canoptek Scarabs','1 of 3.',{cat:'economy'}),
+    S('0:00','Train Canoptek Scarabs #2','',{cat:'economy'}),
+    S('0:00','Train Canoptek Scarabs #3','',{cat:'economy'}),
+    BLD('0:00','Build a Convergence of Dominion','On the Power Matrix.',{cat:'economy'}),
+    ACT('0:00','Capture a Requisition Point',''),
+    S('0:57','Train Necron Warriors',''),
+    BLD('0:57','Build a second Convergence of Dominion','',{cat:'economy'}),
+    ACT('0:57','Capture two more Requisition Points',''),
+    RES('1:34','Upgrade to Tomb Citadel II',''),
+    S('2:51','Train Immortals',''),
+    BLD('2:51','Build a Canoptek Foundry',''),
+    RES('2:51','Research Relentless Expansion','Research only takes time.'),
+    S('4:15','Train a second Immortals squad',''),
+    S('4:15','Train a Canoptek Spyder','Canoptek Foundry.'),
+    ACT('4:30','Capture a Power Node',''),
+    BLD('4:54','Build a Power Crucible','On the Power Node. Makes everything cheaper.',{cat:'economy'}),
+    BLD('4:54','Build a second Power Crucible','',{cat:'economy'}),
+    BLD('4:54','Build a Tomb Pylon','With the Canoptek Spyder (free).',{cat:'economy'}),
+    S('6:44','Recruit the Chronomancer',''),
+    S('6:44','Train Deathmarks',''),
+   ]},
+  {id:'p-nec-lord-dow4', preset:true, name:'Convergence Boom → Skorpekh Lord & Oubliette', faction:'Necrons', matchup:'Any · Economy first', author:'LongBeam (Guides Factory)',
+   notes:`HOW IT TRACKS: prices come from the built-in Dawn of War IV price list (community wikis, Dec 2026). When your resources drop by a step's price, that step is ticked off. Research only costs time, so research steps tick off once you buy the next thing after them.
+
+NECRONS: the only number on screen is Dominion. Draw (or auto-find) one box around it; there's no Power box.
+
+SOURCE: https://guides-factory.com/guides/dawn-of-war-4-necron-build-order (LongBeam). The guide gives no match times; it's "a plan rather than a fixed script". If the enemy pressures your Power Matrix, build units first. For early aggression, get the Skorpekh Lord before Tomb Citadel II.`,
+   steps:[
+    ACT(null,'Pick Skorpekh Lord Ahmnok as your commander','In the lobby.'),
+    RES(null,'Research Engrammatic Imprinting (Tomb Citadel)','Free, 120 s.'),
+    RES(null,'Research Territorial Imperative (Tomb Citadel)','Free, 120 s.'),
+    S(null,'Train Canoptek Scarabs','',{cat:'economy'}),
+    BLD(null,'Build a Convergence of Dominion','1 of 3.',{cat:'economy'}),
+    BLD(null,'Build a Convergence of Dominion #2','',{cat:'economy'}),
+    BLD(null,'Build a Convergence of Dominion #3','',{cat:'economy'}),
+    ACT(null,'Capture two Requisition Points',''),
+    BLD(null,'Build a Convergence of Dominion #4','',{cat:'economy'}),
+    BLD(null,'Build a Convergence of Dominion #5','',{cat:'economy'}),
+    BLD(null,'Build a Protocol Relay on your first Requisition Point','',{cat:'economy'}),
+    BLD(null,'Build a Convergence of Dominion #6','',{cat:'economy'}),
+    BLD(null,'Build a Convergence of Dominion #7','',{cat:'economy'}),
+    BLD(null,'Build a Protocol Relay on your second point','',{cat:'economy'}),
+    BLD(null,'Build a Protocol Relay on your third point','',{cat:'economy'}),
+    ACT(null,'Warriors: capture a Power Node',''),
+    BLD(null,'Build another Convergence of Dominion','Keep adding them while you save for the commander.',{cat:'economy'}),
+    S(null,'Recruit the Skorpekh Lord',''),
+    RES(null,'Equip the Interdimensional Oubliette (Skorpekh Lord)',''),
+    RES(null,'Upgrade to Tomb Citadel II',''),
+   ]},
+  {id:'p-am-gunline-dow4', preset:true, name:'Dual Altar Emanatus Gunline → Lv 5 Ironstriders', faction:'Adeptus Mechanicus', matchup:'1v1 · Ranked gunline', author:'dow4tactics.wiki',
+   notes:`HOW IT TRACKS: prices come from the built-in Dawn of War IV price list (community wikis, Dec 2026). When your resources drop by a step's price, that step is ticked off. Research only costs time, so research steps tick off once you buy the next thing after them.
+
+NOOSPHERE: unit prices drop as your Noosphere level rises (up to 70% off), and the coach allows for that.
+
+SOURCE: https://dow4tactics.wiki/builds/adeptus-mechanicus-build-order (Hotfix 1.0.6, checked 9 Dec 2026). Written before Patch 1 raised Sicarian Ruststalkers to 300 Requisition / 35 Power. Commander: Skitarii Marshal. Times assume a Medium lobby start (400 / 30); in Ranked (0 Power) the Ironstrider moves to about 4:20.
+
+STRONG vs Space Marine infantry openers and Ork Deffkopta/Boyz pushes. WEAK vs flamer or cover-stripping dives if the Ruststalker screen dies.`,
+   steps:[
+    ACT('0:00','Pick Skitarii Marshal Sek-Ix-23 as your commander','In the lobby.'),
+    S('0:00','Train a Cybernetica Datasmith','',{cat:'economy'}),
+    BLD('0:00','Build a War Cohort Altar',''),
+    BLD('0:00','Build a second War Cohort Altar',''),
+    RES('0:00','Research Battle Codifier I','Research only takes time.'),
+    ACT('0:00','Capture a Requisition Point',''),
+    S('0:22','Train Skitarii Rangers',''),
+    S('0:22','Train Skitarii Vanguards',''),
+    ACT('0:22','Capture a Power Node',''),
+    BLD('0:47','Build a Thermic Plasma Regulator','On the Power Node.',{cat:'economy'}),
+    BLD('0:47','Build an Emanatus Field Generator',''),
+    ACT('0:47','Capture a second Requisition Point',''),
+    RES('0:47','Research Inloaded Lethality','Done about 1:02.'),
+    S('1:20','Train Sicarian Ruststalkers',''),
+    RES('1:20','Research Battle Maniple Mobilisation',''),
+    BLD('2:06','Build a Sensorium','On a Requisition Point.',{cat:'economy'}),
+    BLD('2:06','Build a second Thermic Plasma Regulator','',{cat:'economy'}),
+    RES('2:06','Research Optimised Fabrication',''),
+    S('2:54','Recruit the Skitarii Marshal',''),
+    BLD('3:28','Build an Omnissian Cult',''),
+    BLD('3:28','Build an Emanatus Field Generator #2',''),
+    BLD('3:28','Build an Emanatus Field Generator #3',''),
+    BLD('3:28','Build a Cogitator Relay','This takes you to Noosphere level 5.'),
+    S('4:08','Train an Ironstrider Ballistarius','Needs Noosphere level 5.'),
+   ]},
+  {id:'p-am-vanguard-dow4', preset:true, name:'Two Altar Vanguards → Sicarian Ruststalkers', faction:'Adeptus Mechanicus', matchup:'Any · Early pressure', author:'NoobFeed / Prodigy Gamers',
+   notes:`HOW IT TRACKS: prices come from the built-in Dawn of War IV price list (community wikis, Dec 2026). When your resources drop by a step's price, that step is ticked off. Research only costs time, so research steps tick off once you buy the next thing after them.
+
+NOOSPHERE: unit prices drop as your Noosphere level rises, and the coach allows for that.
+
+SOURCE: https://www.noobfeed.com/articles/warhammer-40k-dawn-of-war-4-adeptus-mechanicus-build (also on Prodigy Gamers). No match times given. Against Orks keep producing Ruststalkers; against others, reassess once you see the enemy army. By 5:00 aim for two working Altars, a big Vanguard force with Ruststalkers, several upgraded points and Level 2 research underway. After 5:00 head for the Omnissian Cult.`,
+   steps:[
+    ACT(null,'Send one Vanguard squad to a Power Node and the other to a Requisition Point','Shift-queue more captures to scout.'),
+    BLD(null,'Build a War Cohort Altar next to the Dominus Forgeshrine','Connected to the network.'),
+    BLD(null,'Build a second War Cohort Altar','Connected to the wider network.'),
+    RES(null,'Queue research at the Dominus Forgeshrine','Research only takes time.'),
+    S(null,'Train Skitarii Vanguards','When the first Altar finishes. 1 of 3.'),
+    S(null,'Train Skitarii Vanguards #2',''),
+    S(null,'Train Skitarii Vanguards #3',''),
+    S(null,'Train Sicarian Ruststalkers','When the second Altar finishes. Send them at enemy ranged infantry.'),
+    RES(null,'Start one research at each Altar','At Noosphere level 2.'),
+    BLD(null,'Build a Sensorium on the Requisition Point closest to base','',{cat:'economy'}),
+    BLD(null,'Build a Thermic Plasma Regulator on a Power Node','',{cat:'economy'}),
+    BLD(null,'Build a Cogitator Relay to extend the network','Protect it.'),
+    BLD(null,'Build an Emanatus Field Generator on a weak flank','Skitarii can garrison it.'),
+   ]},
+  {id:'p-csm-std', preset:true, classic:true, name:'Cultist Cap → Marine Core', faction:'Chaos Space Marines', matchup:'1v1 · Any', author:'Template',
    notes:'Cheap Cultists grab the map early, then Chaos Space Marines hold it.',
    steps:[
     S('0:00','Queue a Heretic at HQ','',{cat:'economy'}),
@@ -394,7 +1020,7 @@ STRATEGY: Keep Intercessors spread out and preserve veteran squads. Use Bladegua
     BLD('2:40','Listening Posts on the remaining points','',{cat:'economy'}),
     BLD('3:00','Build the tech building (Armoury)','',{adv:'manual'}),
    ]},
-  {id:'p-ork-std', preset:true, name:'Slugga Rush', faction:'Orks', matchup:'1v1 · Aggressive', author:'Template',
+  {id:'p-ork-std', preset:true, classic:true, name:'Slugga Rush', faction:'Orks', matchup:'1v1 · Aggressive', author:'Template',
    notes:'Mass Slugga Boyz early. Keep building Waaagh! Banners so you never get stuck at the pop cap.',
    steps:[
     S('0:00','Queue a Gretchin builder at HQ','',{cat:'economy'}),
@@ -410,7 +1036,7 @@ STRATEGY: Keep Intercessors spread out and preserve veteran squads. Use Bladegua
     BLD('2:20','Listening Posts on safe points','',{cat:'economy'}),
     ACT('2:40','Attack together — focus the enemy\'s ranged squads',''),
    ]},
-  {id:'p-eldar-std', preset:true, name:'Guardian Opener → Banshee Harass', faction:'Eldar', matchup:'1v1 · Any', author:'Template',
+  {id:'p-eldar-std', preset:true, classic:true, name:'Guardian Opener → Banshee Harass', faction:'Eldar', matchup:'1v1 · Any', author:'Template',
    notes:'Use Eldar speed to take points fast and harass builders.',
    steps:[
     S('0:00','Queue a Bonesinger at HQ','',{cat:'economy'}),
@@ -425,7 +1051,7 @@ STRATEGY: Keep Intercessors spread out and preserve veteran squads. Use Bladegua
     S('2:15','Queue Farseer'),
     BLD('2:35','Listening Posts on the remaining points','',{cat:'economy'}),
    ]},
-  {id:'p-ig-std', preset:true, name:'Guardsmen Blob → Heavy Weapons', faction:'Imperial Guard', matchup:'1v1 · Defensive', author:'Template',
+  {id:'p-ig-std', preset:true, classic:true, name:'Guardsmen Blob → Heavy Weapons', faction:'Imperial Guard', matchup:'1v1 · Defensive', author:'Template',
    notes:'Mass Guardsmen hold the line while you tech.',
    steps:[
     S('0:00','Queue a Tech-Priest Enginseer at HQ','',{cat:'economy'}),
@@ -440,7 +1066,7 @@ STRATEGY: Keep Intercessors spread out and preserve veteran squads. Use Bladegua
     BLD('2:20','Listening Posts on the remaining points','',{cat:'economy'}),
     RES('2:45','Start the next Tier / tech','',{adv:'manual'}),
    ]},
-  {id:'p-tau-std', preset:true, name:'Kroot Cap → Fire Warrior Line', faction:'Tau Empire', matchup:'1v1 · Any', author:'Template',
+  {id:'p-tau-std', preset:true, classic:true, name:'Kroot Cap → Fire Warrior Line', faction:'Tau Empire', matchup:'1v1 · Any', author:'Template',
    notes:'Kroot cap and fight up close. Fire Warriors form the ranged backline.',
    steps:[
     S('0:00','Queue a builder at HQ','',{cat:'economy'}),
@@ -492,8 +1118,8 @@ function showTab(name) {
 $$('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
 /* ============ COACH ============ */
-const coach = {buildId: load(LS.active, PRESETS[0].id), idx: 0, extra: new Set(), pend: null, running: false, startedAt: 0, acc: 0, affordSaid: false, lastAdv: {t: 0, res: []}};
-if (!getBuild(coach.buildId)) coach.buildId = PRESETS[0].id;
+const coach = {buildId: load(LS.active, 'p-sm-chaplain-dow4'), idx: 0, extra: new Set(), pend: null, running: false, startedAt: 0, acc: 0, affordSaid: false, lastAdv: {t: 0, res: []}};
+if (!getBuild(coach.buildId)) coach.buildId = 'p-sm-chaplain-dow4';
 const curBuild = () => getBuild(coach.buildId);
 const elapsed = () => coach.acc + (coach.running ? (performance.now() - coach.startedAt) / 1000 : 0);
 const liveActive = () => ocr.running && !!settings.regions.req;
@@ -501,8 +1127,8 @@ const liveActive = () => ocr.running && !!settings.regions.req;
 function renderBuildSelect() {
   const sel = $('#buildSelect');
   const groups = {};
-  allBuilds().forEach(b => (groups[b.faction] ||= []).push(b));
-  sel.innerHTML = FACTIONS.filter(f => groups[f]).concat(Object.keys(groups).filter(f => !FACTIONS.includes(f)))
+  allBuilds().forEach(b => (groups[b.classic ? CLASSIC_GROUP : b.faction] ||= []).push(b));
+  sel.innerHTML = FACTIONS.filter(f => groups[f]).concat(Object.keys(groups).filter(f => !FACTIONS.includes(f) && f !== CLASSIC_GROUP), groups[CLASSIC_GROUP] ? [CLASSIC_GROUP] : [])
     .map(f => `<optgroup label="${esc(f)}">${groups[f].map(b => `<option value="${esc(b.id)}">${esc(b.name)}${b.preset ? '' : ' ★'}</option>`).join('')}</optgroup>`).join('');
   sel.value = coach.buildId;
 }
@@ -525,8 +1151,7 @@ function renderCoach() {
       ${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}
       <div class="meta">
         ${s.time != null ? `<span class="chip">⏱ ${fmt(s.time)}</span>` : ''}
-        ${s.req ? `<span class="chip req">${s.req} req</span>` : ''}
-        ${s.power ? `<span class="chip power">${s.power} power</span>` : ''}
+        ${(c => `${c.req ? `<span class="chip req" ${typedCost(s) ? '' : 'title="Price from the Dawn of War IV price list"'}>${c.req} req</span>` : ''}${c.power ? `<span class="chip power">${c.power} power</span>` : ''}${!typedCost(s) && autoPrice(s)?.kind === 'research' ? '<span class="chip">research: time only</span>' : ''}`)(costOf(s))}
         <span class="chip">${esc(ADV[s.advance] || '')}</span>
       </div>
       <div class="timing" id="timing"></div>
@@ -575,7 +1200,7 @@ function startCoach() {
 }
 function pauseCoach() { if (!coach.running) return; coach.acc = elapsed(); coach.running = false; $('#btnStart').textContent = '▶ Resume'; log('Timer paused'); }
 function resetCoach(silent) {
-  coach.running = false; coach.acc = 0; coach.idx = 0; coach.extra.clear(); coach.affordSaid = false; ocr.autoStarted = false;
+  coach.running = false; coach.acc = 0; coach.idx = 0; coach.extra.clear(); coach.affordSaid = false; ocr.autoStarted = false; coach.discF = 1;
   $('#btnStart').textContent = '▶ Start'; renderCoach(); if (!silent) log('Reset');
 }
 $('#btnStart').onclick = () => coach.running ? pauseCoach() : startCoach();
@@ -660,13 +1285,13 @@ function updateLiveBits() {
   }
   const aEl = $('#afford');
   if (aEl && s) {
-    const parts = []; let all = true, any = false;
+    const parts = []; let all = true, any = false; const cs = costOf(s);
     for (const k of ['req', 'power']) {
-      if (!s[k]) continue; any = true;
+      if (!cs[k]) continue; any = true;
       const have = ocr.value[k];
-      if (have == null) { parts.push(`<div class="muted" style="font-size:12px">${k === 'req' ? 'Requisition' : 'Power'}: need ${s[k]} (not reading live)</div>`); all = false; continue; }
-      const pct = Math.min(1, have / s[k]); if (pct < 1) all = false;
-      parts.push(`<div style="font-size:12px">${k === 'req' ? 'Requisition' : 'Power'} ${have} / ${s[k]}${pct < 1 ? ` · need ${s[k] - have} more` : ' ✓'}</div><div class="bar ${k === 'power' ? 'power' : ''} ${pct >= 1 ? 'full' : ''}"><i style="width:${pct * 100}%"></i></div>`);
+      if (have == null) { parts.push(`<div class="muted" style="font-size:12px">${resName(k)}: need ${cs[k]} (not reading live)</div>`); all = false; continue; }
+      const pct = Math.min(1, have / cs[k]); if (pct < 1) all = false;
+      parts.push(`<div style="font-size:12px">${resName(k)} ${have} / ${cs[k]}${pct < 1 ? ` · need ${cs[k] - have} more` : ' ✓'}</div><div class="bar ${k === 'power' ? 'power' : ''} ${pct >= 1 ? 'full' : ''}"><i style="width:${pct * 100}%"></i></div>`);
     }
     aEl.innerHTML = parts.join('');
     if (any && all && liveActive() && !coach.affordSaid && coach.running) {
@@ -674,15 +1299,16 @@ function updateLiveBits() {
       if (settings.afford) { say('Ready: ' + s.text); log(`💰 Can afford <b>${esc(s.text)}</b>`); }
     }
   }
+  $('#l-req').textContent = resName('req'); $('#t-power').hidden = !usesPower();
   for (const f of FIELDS) {
     const v = ocr.value[f.key];
     $('#v-' + f.key).textContent = v == null ? '—' : (typeof v === 'object' ? `${v.cur}/${v.max}` : v);
   }
-  $('#setupWarn').hidden = !(ocr.stream && (!settings.regions.req || (!settings.regions.power && autoBusy)));
+  $('#setupWarn').hidden = !(ocr.stream && (!settings.regions.req || (usesPower() && !settings.regions.power && autoBusy)));
   const rs = $('#readerStatus');
   if (ocr.running && settings.regions.req) {
     const age = ocr.lastOk.req ? (performance.now() - ocr.lastOk.req) / 1000 : Infinity;
-    if (age < 5) { rs.className = 'reader-status ok'; rs.textContent = `✓ Reader is seeing your Requisition (${ocr.value.req}). Buying something moves the list on automatically${coach.running ? '' : ', and resumes the timer'}.${reading('power') ? '' : ' Power isn\'t being read yet, so purchases are matched on Requisition only.'}`; }
+    if (age < 5) { rs.className = 'reader-status ok'; rs.textContent = `✓ Reader is seeing your ${resName('req')} (${ocr.value.req}). Buying something moves the list on automatically${coach.running ? '' : ', and resumes the timer'}.${!usesPower() || reading('power') ? '' : ' Power isn\'t being read yet, so purchases are matched on Requisition only.'}`; }
     else { rs.className = 'reader-status bad'; rs.textContent = `✗ The reader can't make out your Requisition number (it reads: "${ocr.raw.req || 'nothing'}"). Redraw the box tightly around just the digits, or change "Text colour" / "Contrast threshold" in Live Screen Setup.`; }
   } else rs.textContent = '';
   const mb = $('#modeBadge');
@@ -695,39 +1321,57 @@ function updateLiveBits() {
 /* spend detection → auto advance
    Req and Power drops seen within ~1 s are added together, then compared with the costs of upcoming steps.
    A drop that matches a step's cost crosses off THAT step, even if it is further down the list. */
-const costOf = st => ({req: +st.req || 0, power: +st.power || 0});
-const hasCost = st => !!(st && (+st.req || +st.power));
+const costOf = st => { if (typedCost(st)) return {req: +st.req || 0, power: +st.power || 0}; const p = autoPrice(st); return {req: p?.req || 0, power: p?.power || 0}; };
+const pricesOf = st => typedCost(st) ? [[+st.req || 0, +st.power || 0]] : (autoPrice(st)?.prices || [[0, 0]]);
+const discountFor = st => { const c = facCfg(); if (!c.discount) return 0; const k = autoPrice(st)?.kind; return !c.discountKinds || !k || c.discountKinds.includes(k) ? c.discount : 0; };
+const hasCost = st => { if (!st) return false; const c = costOf(st); return !!(c.req || c.power); };
 const isFree = st => st && !hasCost(st) && st.advance !== 'manual';   // research (time only) and free actions
 // is this resource being read right now? (box set and a good reading in the last few seconds)
 const reading = k => !!settings.regions[k] && performance.now() - (ocr.lastOk[k] || 0) < 8000
   && performance.now() - (ocr.changedAt[k] || 0) < 90000;   // a number that never moves isn't really your Power/Requisition
-function fitsExactly(st, d, live) {
-  const c = costOf(st); if (!c.req && !c.power) return null;
-  let err = 0, used = 0;
-  for (const k of ['req', 'power']) {
-    if (!live[k]) continue;   // e.g. Power not found yet: judge on Requisition alone
-    const got = d[k] || 0, need = c[k];
-    if (need) {
-      if (k === 'power' && got < need * 0.5) { if (need >= 10 && live.powerSure) return null; err += 0.1; continue; }   // Power drop not seen (misread / arrived late): don't block, just count it as a weaker match
-      if (got < need * 0.75 - 4 || got > need * 1.25 + 12) return null; err += Math.abs(got - need) / need; used++;
-    }
-    else { if (got >= (k === 'power' ? 8 : 25)) return null; err += got / (k === 'power' ? 10 : 50); }   // it dropped but this item doesn't cost it
+// How well does a drop fit one price? null = not at all, otherwise an error score (lower is better).
+function fitPrice(c, d, live, disc) {
+  const small = facCfg().small, slackLo = small ? 1 : 4, slackHi = small ? 2 : 12;
+  // discounted factions: the whole price is scaled by one factor f (between 1 - disc and 1), read off the drop itself
+  let f = 1;
+  if (disc) {
+    const k0 = c[0] && live.req && d.req ? 0 : c[1] && live.power && d.power ? 1 : -1;
+    if (k0 >= 0) f = Math.min(1, Math.max(1 - disc, (k0 ? d.power : d.req) / c[k0]));
   }
-  return used || (live.req && !c.req) ? err : null;
+  let err = 0, used = 0;
+  for (const [i, k] of [[0, 'req'], [1, 'power']]) {
+    if (!live[k]) continue;   // e.g. Power not found yet: judge on Requisition alone
+    const got = d[k] || 0, need = Math.ceil(c[i] * f - 1e-9);
+    if (need) {
+      if (k === 'power' && got < need * 0.5) { if (need >= 10 && live.powerSure) return null; err += 0.1; continue; }   // Power drop not seen: weaker match
+      if (got < need * 0.75 - slackLo || got > need * 1.25 + slackHi) return null; err += Math.abs(got - need) / need; used++;
+    }
+    else { if (got >= (k === 'power' ? 8 : small ? 3 : 25)) return null; err += got / (k === 'power' ? 10 : 50); }   // it dropped but this item doesn't cost it
+  }
+  if (!(used || (live.req && !c[0]))) return null;
+  if (disc) err += Math.abs(f - (coach.discF ?? 1)) * 0.5;   // prefer the discount level we've been seeing this game
+  return {e: err, f};
+}
+function fitsExactly(st, d, live) {   // best fit over every price the item can have
+  const disc = discountFor(st); let best = null;
+  for (const p of pricesOf(st)) { if (!p[0] && !p[1]) continue; const r = fitPrice(p, d, live, disc); if (r && (!best || r.e < best.e)) best = r; }
+  return best;
 }
 function onSpend(drops) {
   if (!coach.pend) { coach.pend = {req: 0, power: 0}; sleep(2500).then(settleSpend); }
   for (const k in drops) coach.pend[k] += drops[k];
 }
-function bounceBack(k, rise) {
+const lostDigit = (a, b) => { const A = String(a), B = String(b); if (B.length !== A.length - 1) return false; for (let i = 0; i < A.length; i++) if (A.slice(0, i) + A.slice(i + 1) === B) return true; return false; };
+function bounceBack(k, rise) {   // returns true if it explained the jump
   // a pending spend of about this size never happened
-  if (coach.pend && coach.pend[k] && rise >= coach.pend[k] * 0.6) { coach.pend[k] = 0; log(`🙈 Ignored a misread (${k} jumped back up)`); return; }
+  if (coach.pend && coach.pend[k] && rise >= coach.pend[k] * 0.6) { coach.pend[k] = 0; log(`🙈 Ignored a misread (${resName(k)} jumped back up)`); return true; }
   const L = coach.lastSpend;
   if (L && performance.now() - L.at < 15000 && L.drops[k] && rise >= L.drops[k] * 0.6 && rise <= L.drops[k] * 1.6 + 60) {
     coach.idx = L.idx; coach.extra = L.extra; coach.lastSpend = null;
-    log(`↩ Undid the last tick: ${k === 'power' ? 'Power' : 'Requisition'} jumped back up, so that "purchase" was a misread`);
-    renderCoach();
+    log(`↩ Undid the last tick: ${resName(k)} jumped back up (a misread, or you cancelled it)`);
+    renderCoach(); return true;
   }
+  return false;
 }
 function settleSpend() {
   const drops = coach.pend; coach.pend = null; if (!drops) return;
@@ -738,28 +1382,41 @@ function settleSpend() {
   if (!coach.running) { startCoach(); log('Purchase seen while paused: timer resumed'); }
   const b = curBuild(); if (!b) return;
   const open = k => k >= coach.idx && !coach.extra.has(k) && b.steps[k];
-  if (!b.steps.some(hasCost)) return legacySpend(b, drops, desc);
+  if (!b.steps.some(hasCost)) { coach.lastSpend = {at: performance.now(), drops, idx: coach.idx, extra: new Set(coach.extra)}; return legacySpend(b, drops, desc); }
   // look at the next few paid steps
   const cands = []; for (let k = coach.idx; k < b.steps.length && cands.length < 5; k++) if (open(k) && hasCost(b.steps[k]) && b.steps[k].advance !== 'manual') cands.push(k);
-  const live = {req: reading('req'), power: reading('power'), powerSure: reading('power') && !!settings.manual.power};   // a box you drew is trusted
+  const live = {req: reading('req'), power: usesPower() && reading('power'), powerSure: usesPower() && reading('power') && (!!settings.manual.power || !!ocr.powerProven)};   // trusted: a box you drew, or one that has already dropped along with a Power purchase
   const hits = [];
   let rem = {...drops};
   // 1) one purchase that matches the drop exactly (closest match wins, earlier steps on a tie)
   let best = null;
-  cands.forEach((k, rank) => { let e = fitsExactly(b.steps[k], rem, live); if (e == null) return; e += rank * 0.05; if (best == null || e < best.e) best = {k, e}; });   // small preference for the step that comes first
-  if (best) hits.push(best.k);
-  else {
+  cands.forEach((k, rank) => { const r = fitsExactly(b.steps[k], rem, live); if (!r) return; const e = r.e + rank * 0.05; if (best == null || e < best.e) best = {k, e, f: r.f}; });   // small preference for the step that comes first
+  // 1b) the next few steps bought together (e.g. 3 Gretchin queued in one go): a run of upcoming steps whose prices add up to the drop
+  let multi = null, sumR = 0, sumP = 0;
+  for (let n = 0; n < Math.min(4, cands.length); n++) {
+    const st = b.steps[cands[n]], c = costOf(st), sc = discountFor(st) ? Math.min(1, coach.discF ?? 1) : 1;
+    sumR += Math.ceil(c.req * sc); sumP += Math.ceil(c.power * sc);
+    if (n === 0) continue;
+    const r = fitPrice([sumR, sumP], rem, live, 0);
+    if (r) { const e = r.e + 0.03 * n; if (!multi || e < multi.e) multi = {n: n + 1, e}; }
+  }
+  if (multi && (!best || multi.e < best.e)) { best = null; hits.push(...cands.slice(0, multi.n)); }
+  if (best) { hits.push(best.k); if (drops.req && drops.power && costOf(b.steps[best.k]).power >= 5) ocr.powerProven = true; if (discountFor(b.steps[best.k])) coach.discF = (coach.discF ?? 1) * 0.6 + best.f * 0.4; }
+  else if (!hits.length) {
     // 2) several things bought between two reads: take steps in order while the money covers them
     for (const k of cands) {
       const c = costOf(b.steps[k]);
       if (live.powerSure && c.power >= 10 && !((rem.power || 0) >= c.power * 0.5)) continue;   // costs Power but Power didn't drop
       if (!live.power || !(rem.power > 0)) c.power = 0; if (!live.req) c.req = 0;
       if (!c.req && !c.power) continue;
-      if (hits.length >= 2) break;   // more than two buys in one read gap is almost always a misread
+      // more than two buys in one read gap is almost always a misread, unless they're repeats of the same thing (3 Scarabs, 3 Gretchin…)
+      const same = hits.length && costOf(b.steps[hits[hits.length - 1]]).req === costOf(b.steps[k]).req && b.steps[hits[hits.length - 1]].text.replace(/#?\d+|second|third|another/gi, '').trim().slice(0, 12) === b.steps[k].text.replace(/#?\d+|second|third|another/gi, '').trim().slice(0, 12);
+      if (hits.length >= (same ? 4 : 2)) break;
+      const sc = discountFor(b.steps[k]) ? Math.min(1, coach.discF ?? 1) : 1; c.req = Math.ceil(c.req * sc); c.power = Math.ceil(c.power * sc);   // expected price after any discount
       if ((rem.req || 0) >= c.req * 0.85 && (rem.power || 0) >= c.power * 0.85) { hits.push(k); rem.req = (rem.req || 0) - c.req; rem.power = (rem.power || 0) - c.power; }
-      if ((rem.req || 0) < settings.spendThreshold && (rem.power || 0) < 8) break;
+      if ((rem.req || 0) < minDrop('req') && (rem.power || 0) < 8) break;
     }
-    if (!hits.length || (rem.req || 0) > settings.spendThreshold * 3) { log(`…${desc} doesn't match anything coming up (reinforcing or an extra unit?), list unchanged`); return; }
+    if (!hits.length || (rem.req || 0) > minDrop('req') * 3) { log(`…${desc} doesn't match anything coming up (reinforcing or an extra unit?), list unchanged`); return; }
   }
   coach.lastSpend = {at: performance.now(), drops, idx: coach.idx, extra: new Set(coach.extra)};
   for (const k of hits) {
@@ -778,7 +1435,7 @@ function legacySpend(b, drops, desc) {   // builds without costs: any purchase c
 }
 
 /* ============ SCREEN READING (OCR) ============ */
-const ocr = {stream: null, worker: null, running: false, hist: {}, value: {}, raw: {}, lastOk: {}, at: {}, rate: {}, changedAt: {}, autoStarted: false, busy: false};
+const ocr = {stream: null, worker: null, running: false, hist: {}, value: {}, raw: {}, lastOk: {}, at: {}, rate: {}, changedAt: {}, spike: {}, autoStarted: false, busy: false};
 const video = $('#capVideo');
 
 async function startCapture() {
@@ -793,7 +1450,7 @@ async function startCapture() {
     await ensureWorker();
     ocr.running = true; setPill(); log('🎥 Screen capture started');
     ocrLoop();
-    if (!settings.regions.req || !settings.regions.power) { await sleep(1500); autoDetectLoop(); }
+    if (!settings.regions.req || (usesPower() && !settings.regions.power)) { await sleep(1500); autoDetectLoop(); }
   } catch (err) {
     if (err?.name !== 'NotAllowedError') alert('Could not start capture: ' + (err?.message || err));
     stopCapture();
@@ -802,7 +1459,7 @@ async function startCapture() {
 function stopCapture() {
   ocr.running = false;
   ocr.stream?.getTracks().forEach(t => t.stop()); ocr.stream = null; video.srcObject = null;
-  ocr.value = {}; ocr.hist = {}; ocr.raw = {}; ocr.lastOk = {}; ocr.at = {}; ocr.rate = {}; ocr.changedAt = {};
+  ocr.value = {}; ocr.hist = {}; ocr.raw = {}; ocr.lastOk = {}; ocr.at = {}; ocr.rate = {}; ocr.changedAt = {}; ocr.spike = {}; ocr.powerProven = false;
   $('#btnCap').disabled = false; $('#btnCapStop').disabled = true; setPill();
   $('#ocrStatus').textContent = '';
 }
@@ -875,7 +1532,7 @@ function accept(f, v) {
 async function ocrLoop() {
   while (ocr.running) {
     const t0 = performance.now(), before = {req: ocr.value.req, power: ocr.value.power}, tBefore = {...ocr.at};
-    for (const f of FIELDS) {
+    for (const f of activeFields()) {
       const r = settings.regions[f.key];
       if (!r || !ocr.running) continue;
       const c = cropProcess(r); if (!c) continue;
@@ -901,16 +1558,22 @@ async function ocrLoop() {
       const a = before[k], b = ocr.value[k];
       if (a == null || b == null) continue;
       const dt = Math.max(0, ((ocr.at[k] || 0) - (tBefore[k] || 0)) / 1000), diff = a - b;
+      const small = facCfg().small;
       if (diff < 0) {   // income: learn how fast this resource rises
-        const rise = -diff, normal = Math.max(k === 'power' ? 25 : 120, (ocr.rate[k] || 0) * dt * 3 + 30);
-        if (rise > normal) { bounceBack(k, rise); continue; }   // jumped up far faster than income: the earlier low number was a misread
+        const rise = -diff, normal = small ? Math.max(10, (ocr.rate[k] || 0) * dt * 3 + 4) : Math.max(k === 'power' ? 25 : 120, (ocr.rate[k] || 0) * dt * 3 + 30);
+        if (rise > normal) {   // jumped up far faster than income
+          if (!bounceBack(k, rise)) ocr.spike[k] = {at: performance.now(), rise};   // nothing to undo: maybe this HIGH number is the misread, so don't count the fall back as a purchase
+          continue;
+        }
         if (dt > 0.2 && rise < 150) { const r = rise / dt; ocr.rate[k] = ocr.rate[k] == null ? r : ocr.rate[k] * 0.8 + r * 0.2; }
         continue;
       }
       // the drop we see is smaller than the price by the income earned between the two reads
       const spent = diff > 0 ? Math.round(diff + Math.min(60, (ocr.rate[k] || 0) * dt)) : 0;
-      if (spent > (k === 'power' ? 200 : 1400) || (b > 0 && a / b >= 5 && a >= 100)) { log(`🙈 Ignored a misread (${k === 'power' ? 'Power' : 'Requisition'} ${a} → ${b})`); continue; }   // no single purchase is that big
-      if (spent >= (k === 'power' ? 3 : settings.spendThreshold)) drops[k] = spent;
+      const sp = ocr.spike[k];
+      if (sp && performance.now() - sp.at < 8000 && spent >= sp.rise * 0.6 && spent <= sp.rise * 1.6 + 10) { ocr.spike[k] = null; log(`🙈 Ignored a misread (${resName(k)} jumped up to ${a} and back)`); continue; }
+      if (spent > (k === 'power' ? 200 : small ? 300 : 1400) || (a >= 100 && spent > (small ? 60 : 300) && lostDigit(a, b))) { log(`🙈 Ignored a misread (${resName(k)} ${a} → ${b})`); continue; }   // too big for one purchase, or a digit went missing
+      if (spent >= minDrop(k)) drops[k] = spent;
     }
     if (Object.keys(drops).length) onSpend(drops);
     await sleep(Math.max(60, settings.interval - (performance.now() - t0)));
@@ -921,9 +1584,10 @@ async function ocrLoop() {
 let selField = 'req', drag = null;
 const cal = $('#calCanvas'), cctx = cal.getContext('2d');
 function renderCapture() {
-  $('#fieldPick').innerHTML = FIELDS.map(f => `<button class="btn sm ${f.key === selField ? 'sel' : ''}" data-f="${f.key}" style="border-color:${f.color}">${settings.regions[f.key] ? '✓' : '○'} ${esc(f.label)}</button>`).join('') +
+  if (!usesPower() && selField === 'power') selField = 'req';
+  $('#fieldPick').innerHTML = activeFields().map(f => `<button class="btn sm ${f.key === selField ? 'sel' : ''}" data-f="${f.key}" style="border-color:${f.color}">${settings.regions[f.key] ? '✓' : '○'} ${esc(f.label)}</button>`).join('') +
     `<button class="btn sm danger" id="clearRegion">Clear selected box</button>`;
-  $('#pvList').innerHTML = FIELDS.map(f => `<div class="pv"><div><div style="color:${f.color};font-weight:600">${esc(f.label)}</div><div class="rd" id="rd-${f.key}">${settings.regions[f.key] ? '…' : '<span class="muted" style="font-size:12px">no box</span>'}</div></div><canvas id="pv-${f.key}" width="10" height="10"></canvas></div>`).join('');
+  $('#pvList').innerHTML = activeFields().map(f => `<div class="pv"><div><div style="color:${f.color};font-weight:600">${esc(f.label)}</div><div class="rd" id="rd-${f.key}">${settings.regions[f.key] ? '…' : '<span class="muted" style="font-size:12px">no box</span>'}</div></div><canvas id="pv-${f.key}" width="10" height="10"></canvas></div>`).join('');
   $('#sInvert').value = settings.invert ? '1' : '0';
   $('#sThresh').innerHTML = '<option value="auto">Auto</option>' + [60, 80, 100, 120, 140, 160, 180, 200].map(v => `<option>${v}</option>`).join('');
   $('#sThresh').value = String(settings.threshold);
@@ -954,7 +1618,7 @@ function drawCal() {
   if (video.videoWidth && !$('#calFreeze').checked) drawCal.frozen = null;
   if ($('#calFreeze').checked && !drawCal.frozen && video.videoWidth) drawCal.frozen = cctx.getImageData(0, 0, cal.width, cal.height);
   const lw = Math.max(2, cal.width / 500);
-  for (const f of FIELDS) {
+  for (const f of activeFields()) {
     const r = drag && drag.key === f.key ? drag.rect : settings.regions[f.key];
     if (!r) continue;
     cctx.strokeStyle = f.color; cctx.lineWidth = lw * (f.key === selField ? 1.6 : 1);
@@ -980,10 +1644,11 @@ window.addEventListener('mousemove', e => {
 window.addEventListener('mouseup', () => {
   if (!drag) return;
   if (drag.rect.w > 0.003 && drag.rect.h > 0.003) {
+    if (drag.key === 'power') ocr.powerProven = false;
     settings.regions[drag.key] = drag.rect; settings.manual[drag.key] = true; ocr.hist[drag.key] = []; saveSettings();
     log(`🔒 ${FIELDS.find(f => f.key === drag.key)?.label} box set by you. Auto-find won't move it.`);
-    const i = FIELDS.findIndex(f => f.key === drag.key);
-    if (i < FIELDS.length - 1 && !settings.regions[FIELDS[i + 1].key]) selField = FIELDS[i + 1].key;   // move on to next field
+    const AF = activeFields(), i = AF.findIndex(f => f.key === drag.key);
+    if (i < AF.length - 1 && !settings.regions[AF[i + 1].key]) selField = AF[i + 1].key;   // move on to next field
   }
   drag = null; renderCapture();
 });
@@ -1031,7 +1696,7 @@ function boxFor(t) {
 async function autoDetect(manual) {
   if (autoBusy) return false;
   if (!video.videoWidth) { setAuto('Start screen capture first.'); return false; }
-  if (settings.manual.req && settings.manual.power) { setAuto('🔒 You drew both boxes yourself, so auto-find leaves them alone. To let it find one again, select it and press "Clear selected box".'); return true; }
+  if (settings.manual.req && (settings.manual.power || !usesPower())) { setAuto('🔒 You drew both boxes yourself, so auto-find leaves them alone. To let it find one again, select it and press "Clear selected box".'); return true; }
   autoBusy = true;
   let w;
   try {
@@ -1048,6 +1713,7 @@ async function autoDetect(manual) {
     const inReqBox = t => R0 && t.x + t.w / 2 > R0.x && t.x + t.w / 2 < R0.x + R0.w && t.y + t.h / 2 > R0.y && t.y + t.h / 2 < R0.y + R0.h;
     let growing = nums.filter(t => +t.text > +t.before).sort((p, q) => p.y - q.y || p.x - q.x);
     let guessed = false;
+    if (R0 && !usesPower()) { setAuto(`✓ ${resName('req')} box is set. This faction has no Power to find.`); return true; }
     if (R0 && (!manual || settings.manual.req)) {   // Requisition already known (or locked): only look for Power
       const rc = {x: R0.x + R0.w / 2, y: R0.y + R0.h / 2}, dist = t => Math.hypot(t.x + t.w / 2 - rc.x, (t.y + t.h / 2 - rc.y) * 2);
       let p = growing.filter(t => !inReqBox(t)).sort((a, b) => dist(a) - dist(b))[0];
@@ -1055,7 +1721,7 @@ async function autoDetect(manual) {
       if (!p) p = nums.filter(t => !inReqBox(t) && Math.abs(t.y + t.h / 2 - rc.y) < 0.02 && Math.abs(t.x - rc.x) < 0.25).sort((a, b) => dist(a) - dist(b))[0];
       if (!p) { setAuto('✓ Requisition found. Still looking for <b>Power</b>… (or drag a box around it in Live Screen Setup)'); return false; }
       if (settings.manual.power) return true;
-      settings.regions.power = boxFor(p); ocr.hist.power = []; delete ocr.value.power; saveSettings(); renderCapture();
+      settings.regions.power = boxFor(p); ocr.hist.power = []; ocr.powerProven = false; delete ocr.value.power; saveSettings(); renderCapture();
       setAuto(`✓ <b>Found Power</b> (${p.text}). Check it in Live Screen Setup. If Requisition and Power are the wrong way round, press ⇄ Swap.`);
       log(`✨ Auto-found Power (${p.text})`);
       return true;
@@ -1071,8 +1737,8 @@ async function autoDetect(manual) {
     const powT = growing.slice(1).sort((p, q) => Math.hypot(p.x - reqT.x, p.y - reqT.y) - Math.hypot(q.x - reqT.x, q.y - reqT.y))[0];
     const row = [reqT, powT].filter(Boolean);
     const found = [];
-    if (!settings.manual.req) { settings.regions.req = boxFor(row[0]); found.push(`Requisition (${row[0].text})`); }
-    if (row[1] && !settings.manual.power) { settings.regions.power = boxFor(row[1]); found.push(`Power (${row[1].text})`); }
+    if (!settings.manual.req) { settings.regions.req = boxFor(row[0]); found.push(`${resName('req')} (${row[0].text})`); }
+    if (row[1] && usesPower() && !settings.manual.power) { settings.regions.power = boxFor(row[1]); found.push(`Power (${row[1].text})`); }
     ocr.hist = {}; ocr.value = {}; saveSettings(); renderCapture();
     setAuto(`✓ <b>Found:</b> ${found.join(', ')}.${guessed ? ' (best guess, since nothing was going up)' : ''} Check the boxes in Live Screen Setup. If Requisition and Power are the wrong way round, press ⇄ Swap.`);
     log('✨ Auto-found ' + found.join(', '));
@@ -1081,7 +1747,7 @@ async function autoDetect(manual) {
   finally { autoBusy = false; try { await w?.terminate(); } catch {} }
 }
 async function autoDetectLoop() {
-  while (ocr.stream && (!settings.regions.req || !settings.regions.power)) {
+  while (ocr.stream && (!settings.regions.req || (usesPower() && !settings.regions.power))) {
     if (await autoDetect(false)) return;
     await sleep(12000);
   }
@@ -1203,7 +1869,7 @@ function renderEditor() {
       <button class="btn primary" data-ed="saveuse">💾 Save & use</button></div>
     <div class="ed-meta">
       <div><label>Build name</label><input data-meta="name" value="${esc(d.name)}"></div>
-      <div><label>Faction</label><select data-meta="faction">${FACTIONS.map(f => `<option ${f === d.faction ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select></div>
+      <div><label>Faction</label><select data-meta="faction">${[...new Set([...FACTIONS, d.faction])].map(f => `<option ${f === d.faction ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select></div>
       <div><label>Matchup / mode</label><input data-meta="matchup" value="${esc(d.matchup)}" placeholder="1v1 vs Orks"></div>
       <div><label>Author</label><input data-meta="author" value="${esc(d.author)}"></div>
     </div>
@@ -1216,8 +1882,8 @@ function renderEditor() {
           <td class="w-time"><input data-k="time" value="${fmt(s.time)}" placeholder="m:ss"></td>
           <td><input data-k="text" value="${esc(s.text)}" placeholder="e.g. Build Chapel-Barracks"></td>
           <td><input data-k="detail" value="${esc(s.detail)}" placeholder="optional"></td>
-          <td class="w-cost"><input data-k="req" type="number" min="0" value="${s.req ?? ''}"></td>
-          <td class="w-cost"><input data-k="power" type="number" min="0" value="${s.power ?? ''}"></td>
+          <td class="w-cost"><input data-k="req" type="number" min="0" value="${s.req ?? ''}" placeholder="${(p => p ? p.req : '')(autoPrice(s, draft.faction))}" title="Leave empty to use the price list"></td>
+          <td class="w-cost"><input data-k="power" type="number" min="0" value="${s.power ?? ''}" placeholder="${(p => p ? p.power : '')(autoPrice(s, draft.faction))}" title="Leave empty to use the price list"></td>
           <td class="w-sel"><select data-k="cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${k === s.cat ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
           <td class="w-sel"><select data-k="advance">${Object.entries(ADV).map(([k, v]) => `<option value="${k}" ${k === s.advance ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
           <td class="acts"><button class="btn sm ghost" data-row="up" title="Move up">↑</button><button class="btn sm ghost" data-row="down" title="Move down">↓</button><button class="btn sm ghost" data-row="ins" title="Insert step below">＋</button><button class="btn sm ghost" data-row="dup" title="Duplicate">⧉</button><button class="btn sm ghost" data-row="del" title="Delete">✕</button></td>
