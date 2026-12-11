@@ -113,6 +113,7 @@ table.steps .acts{white-space:nowrap;width:1%}
 video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;pointer-events:none}
 .setup-warn{display:flex;gap:14px;align-items:center;margin-bottom:14px;border-color:#8a6a20;background:#2a2010;color:#ffe0a8}
 .setup-warn[hidden]{display:none}
+.undo-bar{display:flex;align-items:center;gap:10px;font-size:13px;background:#1d2a1f;border:1px solid #3d6b47;border-radius:8px;padding:6px 10px;margin:-4px 0 8px}.undo-bar span{flex:1}
 .reader-status{font-size:12px;color:var(--muted);margin-top:-6px}.reader-status.bad{color:#ffb3aa}.reader-status.ok{color:#9fdcb0}
 @media (max-width:950px){.coach-grid,.cal-grid{grid-template-columns:1fr}.res-row{grid-template-columns:repeat(2,1fr)}.ed-meta{grid-template-columns:1fr 1fr}}
 </style>
@@ -155,6 +156,7 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
         <div class="res power" id="t-power"><span class="lbl" id="l-power">Power</span><span class="val" id="v-power">—</span></div>
       </div>
       <div class="reader-status" id="readerStatus"></div>
+      <div class="undo-bar" id="undoBar" hidden><span id="undoText"></span><button class="btn sm" id="btnUndo">↩ Undo</button></div>
       <div class="card current" id="currentCard"></div>
       <div class="nav-row">
         <button class="btn big" id="btnPrev">◀ Back</button>
@@ -208,7 +210,7 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
       </div>
       <div class="field-pick" id="fieldPick"></div>
       <canvas id="calCanvas" width="1280" height="720"></canvas>
-      <p class="muted" style="margin:8px 0 0">Pick a field above, then click-and-drag a tight box around <b>only the digits</b> (e.g. the requisition number at the top of the screen). Boxes are saved automatically and scale with resolution.</p>
+      <p class="muted" style="margin:8px 0 0">Pick a field above, then click-and-drag a tight box around <b>only the digits</b> (e.g. the requisition number at the top of the screen). Boxes are saved automatically and scale with resolution.<br><b>Game messages (optional, recommended):</b> draw a box around the game's hint/message panel at the top-left, under the objective (where it says things like "Build a Sanctum"). The coach reads it as words: when the game suggests building something the coach already ticked, that tick is taken back, and "built / ready / complete" messages tick steps.</p>
     </div>
     <div class="coach-side">
       <div class="card">
@@ -262,6 +264,8 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
       <li>Reinforcing a squad also spends Requisition, so it can count as "you did the step". When you go off-script, click the right step in the list to get back on track.</li>
       <li><b>Prices fill in by themselves.</b> The coach has a Dawn of War IV price list for Space Marines, Orks, Necrons and Adeptus Mechanicus (about 350 items). Write a step like "Train Intercessor Squad" or "Build an Armoury" and the price is looked up from the name, so pasted and imported builds track too. Type a cost in the editor only to override it. Make sure the build's faction is set right.</li>
       <li><b>Necrons</b> only have Dominion, so there's just one box to set. <b>Adeptus Mechanicus</b> units get cheaper as Noosphere rises, and Necron prices drop as you hold Power Nodes; the coach allows for both.</li>
+      <li><b>Game messages box</b> (Live Screen Setup → "Game messages"): draw it around the hint panel under the objective at the top-left. If the game is still suggesting something (e.g. "Build a Sanctum") two minutes after the coach ticked it, the tick is taken back. Everything it reads is written in the event log.</li>
+      <li><b>Wrong tick?</b> Press <b>↩ Undo</b> in the green bar that appears for 20 seconds after each automatic tick.</li>
       <li><b>Steps that cost nothing</b> (picking your commander, "capture resources") count as done as soon as you buy something after them. If the reader missed a purchase (for example one made before you started capture), it's counted as done once you've bought two things after it.</li>
       <li><b>Misreads:</b> if the reader briefly misreads a number, the coach ignores it, and if a number jumps straight back up after a tick, that tick is undone. Draw the Power box yourself for the best accuracy: then a step that costs Power only ticks when Power actually drops.</li>
       <li>The included builds are <b>starting templates</b>. Unit names and timings change between patches and expansions (Dark Crusade, Soulstorm, Definitive Edition), so copy one and adjust it to your own play.</li>
@@ -309,6 +313,7 @@ const ADV = {auto:'Auto (on spend)', time:'At its time', manual:'Manual only'};
 const FIELDS = [
   {key:'req', get label() { return resName('req'); }, type:'num', color:'#f0d070'},
   {key:'power', get label() { return resName('power'); }, type:'num', color:'#7fc4ff'},
+  {key:'msg', label:'Game messages (optional)', type:'text', color:'#c9a0ff'},
 ];
 const activeFields = () => FIELDS.filter(f => f.key !== 'power' || usesPower());   // Necrons only have Dominion
 
@@ -1119,7 +1124,7 @@ function showTab(name) {
 $$('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
 /* ============ COACH ============ */
-const coach = {buildId: load(LS.active, 'p-sm-chaplain-dow4'), idx: 0, extra: new Set(), pend: null, running: false, startedAt: 0, acc: 0, affordSaid: false, lastAdv: {t: 0, res: []}};
+const coach = {buildId: load(LS.active, 'p-sm-chaplain-dow4'), idx: 0, extra: new Set(), tickedAt: new Map(), pend: null, running: false, startedAt: 0, acc: 0, affordSaid: false, lastAdv: {t: 0, res: []}};
 if (!getBuild(coach.buildId)) coach.buildId = 'p-sm-chaplain-dow4';
 const curBuild = () => getBuild(coach.buildId);
 const elapsed = () => coach.acc + (coach.running ? (performance.now() - coach.startedAt) / 1000 : 0);
@@ -1191,9 +1196,12 @@ function goTo(i, reason) {
 const next = reason => goTo(coach.idx + 1, reason || 'marked done');
 const prev = () => goTo(coach.idx - 1, 'went back');
 
+const isLobby = st => st && !hasCost(st) && (/\blobby\b|before the match/i.test(`${st.text} ${st.detail || ''}`) || /\b(select|pick|choose)\b.*\bcommander\b/i.test(st.text));
 function startCoach() {
   if (coach.running) return;
+  const fresh = coach.acc === 0;
   coach.running = true; coach.startedAt = performance.now();
+  if (fresh) { const b = curBuild(); let i = coach.idx; while (b?.steps[i] && isLobby(b.steps[i])) i++; if (i > coach.idx) { coach.idx = i; renderCoach(); log(`✓ Match started: lobby step${i > 1 ? 's' : ''} done`); } }
   $('#btnStart').textContent = '❚❚ Pause';
   log('Timer started');
   const s = curBuild()?.steps[coach.idx];
@@ -1201,12 +1209,17 @@ function startCoach() {
 }
 function pauseCoach() { if (!coach.running) return; coach.acc = elapsed(); coach.running = false; $('#btnStart').textContent = '▶ Resume'; log('Timer paused'); }
 function resetCoach(silent) {
-  coach.running = false; coach.acc = 0; coach.idx = 0; coach.extra.clear(); coach.affordSaid = false; ocr.autoStarted = false; coach.discF = 1;
+  coach.running = false; coach.acc = 0; coach.idx = 0; coach.extra.clear(); coach.tickedAt.clear(); coach.lastSpend = null; coach.affordSaid = false; ocr.autoStarted = false; coach.discF = 1; msgr.done = {};
   $('#btnStart').textContent = '▶ Start'; renderCoach(); if (!silent) log('Reset');
 }
 $('#btnStart').onclick = () => coach.running ? pauseCoach() : startCoach();
 $('#btnReset').onclick = () => resetCoach();
 $('#btnNext').onclick = () => next();
+$('#btnUndo').onclick = () => {
+  const L = coach.lastSpend; if (!L) return;
+  coach.idx = L.idx; coach.extra = new Set(L.extra); coach.lastSpend = null; coach.affordSaid = false;
+  log(`↩ You undid: ${esc(L.label || 'the last tick')}`); renderCoach();
+};
 $('#btnPrev').onclick = prev;
 $('#goSetup').onclick = () => showTab('capture');
 $('#copyLog').onclick = async () => {
@@ -1215,8 +1228,11 @@ $('#copyLog').onclick = async () => {
     `Build: ${b?.name} · step ${coach.idx + 1}/${b?.steps.length} · early: [${[...coach.extra].map(k => k + 1)}] · timer ${fmt(elapsed())}`,
     ...['req', 'power'].map(k => `${k}: value=${JSON.stringify(ocr.value[k] ?? null)} raw="${ocr.raw[k] ?? ''}" box=${settings.regions[k] ? 'yes' : 'no'} lastRead=${ocr.lastOk[k] ? ((now - ocr.lastOk[k]) / 1000).toFixed(0) + 's ago' : 'never'} lastChange=${ocr.changedAt[k] ? ((now - ocr.changedAt[k]) / 1000).toFixed(0) + 's ago' : 'never'} income/s=${(ocr.rate[k] ?? 0).toFixed(1)}`),
     `live: req=${reading('req')} power=${reading('power')} · spend threshold ${settings.spendThreshold} · read every ${settings.interval}ms`,
+    `game messages box: ${settings.regions.msg ? 'yes' : 'no'}${msgr.lastText ? ' · last read: "' + msgr.lastText + '"' : ''}`,
     '--- log (newest first) ---',
     ...[...document.querySelectorAll('#log div')].map(d => d.textContent),
+    '--- readings (time, r=Requisition p=Power, →=value used after smoothing) ---',
+    (ocr.trace || []).slice(-700).join(' '),
   ].join('\n');
   try { await navigator.clipboard.writeText(info); toast('Log copied. Paste it to Claude.'); }
   catch { prompt('Copy this:', info); }
@@ -1257,7 +1273,7 @@ let logCount = 0;
 function log(html) {
   const d = document.createElement('div');
   d.innerHTML = `<span>${fmt(elapsed())}</span> ${html}`;
-  const L = $('#log'); L.prepend(d); if (++logCount > 120) L.lastChild.remove();
+  const L = $('#log'); L.prepend(d); if (++logCount > 400) L.lastChild.remove();
 }
 
 /* main tick */
@@ -1268,6 +1284,8 @@ function tick() {
   if (coach.running && s) {
     const timeAdv = s.advance === 'time' || (s.advance === 'auto' && !liveActive() && settings.timerAutoAdvance);
     if (timeAdv && n && n.time != null && e >= n.time - settings.lead) next('time reached');
+    // an opening move with no time ("send your Infiltrators out"): done 20 s into the match
+    else if (s.advance === 'time' && s.time == null && !hasCost(s) && e >= 20 && !b.steps.slice(0, coach.idx).some(hasCost)) next('opening move');
   }
   updateLiveBits();
 }
@@ -1302,10 +1320,14 @@ function updateLiveBits() {
   }
   $('#l-req').textContent = resName('req'); $('#t-power').hidden = !usesPower();
   for (const f of FIELDS) {
+    if (f.type !== 'num') continue;
     const v = ocr.value[f.key];
     $('#v-' + f.key).textContent = v == null ? '—' : (typeof v === 'object' ? `${v.cur}/${v.max}` : v);
   }
   $('#setupWarn').hidden = !(ocr.stream && (!settings.regions.req || (usesPower() && !settings.regions.power && autoBusy)));
+  const L = coach.lastSpend, ub = $('#undoBar'), showUndo = !!(L && L.label && performance.now() - L.at < 20000);
+  if (ub.hidden === showUndo) ub.hidden = !showUndo;
+  if (showUndo) $('#undoText').textContent = `✓ Ticked: ${L.label}. Wrong?`;
   const rs = $('#readerStatus');
   if (ocr.running && settings.regions.req) {
     const age = ocr.lastOk.req ? (performance.now() - ocr.lastOk.req) / 1000 : Infinity;
@@ -1395,7 +1417,7 @@ function settleSpend() {
   if (!b.steps.some(hasCost)) { coach.lastSpend = {at: performance.now(), drops, idx: coach.idx, extra: new Set(coach.extra)}; return legacySpend(b, drops, desc); }
   // look at the next few paid steps
   const cands = []; for (let k = coach.idx; k < b.steps.length && cands.length < 5; k++) if (open(k) && hasCost(b.steps[k]) && b.steps[k].advance !== 'manual') cands.push(k);
-  const live = {req: reading('req'), power: usesPower() && reading('power'), powerSure: usesPower() && reading('power') && (!!settings.manual.power || !!ocr.powerProven)};   // trusted: a box you drew, or one that has already dropped along with a Power purchase
+  const live = {req: reading('req'), power: usesPower() && reading('power'), powerSure: usesPower() && reading('power')};   // Power is being read: something that costs Power can't have been bought if Power didn't drop
   const hits = [];
   let rem = {...drops};
   // 1) one purchase that matches the drop exactly (closest match wins, earlier steps on a tie)
@@ -1410,6 +1432,13 @@ function settleSpend() {
     const r = fitPrice([sumR, sumP], rem, live, 0);
     if (r) { const e = r.e + 0.03 * n; if (!multi || e < multi.e) multi = {n: n + 1, e}; }
   }
+  // another one of something already ticked (a 2nd Auspex Shrine, Grenade Launchers on the next squad…)?
+  // if it fits an already-bought item clearly better than anything coming up, don't tick a different step for it
+  let openE = Infinity; for (const k of cands) { const r = fitsExactly(b.steps[k], rem, live); if (r) openE = Math.min(openE, r.e); }
+  if (multi) openE = Math.min(openE, multi.e);
+  let again = null;
+  for (let k = 0; k < b.steps.length; k++) if ((k < coach.idx || coach.extra.has(k)) && hasCost(b.steps[k])) { const r = fitsExactly(b.steps[k], rem, live); if (r && (!again || r.e < again.e)) again = {k, e: r.e}; }
+  if (again && again.e + 0.12 < openE) { log(`🔁 ${desc} looks like another <b>${esc(b.steps[again.k].text)}</b> (already ticked), list unchanged`); return; }
   if (multi && (!best || multi.e < best.e)) { best = null; hits.push(...cands.slice(0, multi.n)); }
   if (best) { hits.push(best.k); if (drops.req && drops.power && costOf(b.steps[best.k]).power >= 5) ocr.powerProven = true; if (discountFor(b.steps[best.k])) coach.discF = (coach.discF ?? 1) * 0.6 + best.f * 0.4; }
   else if (!hits.length) {
@@ -1428,15 +1457,25 @@ function settleSpend() {
     }
     if (!hits.length || (rem.req || 0) > minDrop('req') * 3) { log(`…${desc} doesn't match anything coming up (reinforcing or an extra unit?), list unchanged`); return; }
   }
-  coach.lastSpend = {at: performance.now(), drops, idx: coach.idx, extra: new Set(coach.extra)};
-  for (const k of hits) {
-    const st = b.steps[k];
-    // steps before it that are free (research, free actions) count as done once you've moved past them
-    let first = coach.idx; while (first < b.steps.length && (coach.extra.has(first) || isFree(b.steps[first]))) first++;
-    if (k <= first) goTo(k + 1, `bought for ${desc}`);
-    else { coach.extra.add(k); log(`✓ Built early: <b>${esc(st.text)}</b> (${desc})`); renderCoach(); }
-  }
+  coach.lastSpend = {at: performance.now(), drops, idx: coach.idx, extra: new Set(coach.extra), label: hits.map(k => b.steps[k].text).join(' + ') + ` (${desc})`};
+  for (const k of hits) tickStep(k, `bought for ${desc}`, 'spend');
   catchUp(b, desc);
+}
+function tickStep(k, why, how) {
+  const b = curBuild(), st = b.steps[k];
+  coach.tickedAt.set(k, {at: performance.now(), how});
+  // steps before it that are free (research, free actions) count as done once you've moved past them
+  let first = coach.idx; while (first < b.steps.length && (coach.extra.has(first) || isFree(b.steps[first]))) first++;
+  if (k <= first) goTo(k + 1, why);
+  else { coach.extra.add(k); log(`✓ Done early: <b>${esc(st.text)}</b> (${esc(why)})`); renderCoach(); }
+}
+function untick(k, why) {
+  const b = curBuild();
+  if (coach.extra.has(k)) coach.extra.delete(k);
+  else if (k < coach.idx) { for (let j = k + 1; j < coach.idx; j++) coach.extra.add(j); coach.idx = k; coach.affordSaid = false; }
+  else return;
+  coach.tickedAt.delete(k); coach.lastSpend = null;
+  log(`↩ Un-ticked <b>${esc(b.steps[k].text)}</b>: ${esc(why)}`); renderCoach();
 }
 // Once you've bought things further down the list, the steps before them must be done already:
 // steps with no cost (lobby choices, "capture resources"…) as soon as one later thing is bought,
@@ -1452,6 +1491,7 @@ function catchUp(b, desc) {
   }
   if (i === coach.idx) return;
   for (const t of missed) log(`⏭ Counted as done: <b>${esc(t)}</b> (you've bought what comes after it; click it in the list if you still need it)`);
+  for (let j = coach.idx; j < i; j++) if (!coach.extra.has(j) && !coach.tickedAt.has(j)) coach.tickedAt.set(j, {at: performance.now(), how: 'spend'});
   goTo(i, `bought for ${desc}`);
 }
 function legacySpend(b, drops, desc) {   // builds without costs: any purchase completes the next step
@@ -1476,7 +1516,7 @@ async function startCapture() {
     calLoop();
     await ensureWorker();
     ocr.running = true; setPill(); log('🎥 Screen capture started');
-    ocrLoop();
+    ocrLoop(); msgLoop();
     if (!settings.regions.req || (usesPower() && !settings.regions.power)) { await sleep(1500); autoDetectLoop(); }
   } catch (err) {
     if (err?.name !== 'NotAllowedError') alert('Could not start capture: ' + (err?.message || err));
@@ -1485,8 +1525,8 @@ async function startCapture() {
 }
 function stopCapture() {
   ocr.running = false;
-  for (const w of [ocr.worker, ocr.nextWorker]) w?.terminate().catch(() => {});   // free the reader's memory
-  ocr.worker = ocr.nextWorker = null;
+  for (const w of [ocr.worker, ocr.nextWorker, msgr.worker, msgr.next]) w?.terminate().catch(() => {});   // free the readers' memory
+  ocr.worker = ocr.nextWorker = msgr.worker = msgr.next = null;
   ocr.stream?.getTracks().forEach(t => t.stop()); ocr.stream = null; video.srcObject = null;
   ocr.value = {}; ocr.hist = {}; ocr.raw = {}; ocr.lastOk = {}; ocr.at = {}; ocr.rate = {}; ocr.changedAt = {}; ocr.spike = {}; ocr.powerProven = false;
   $('#btnCap').disabled = false; $('#btnCapStop').disabled = true; setPill();
@@ -1576,7 +1616,7 @@ async function ocrLoop() {
     const t0 = performance.now(), before = {req: ocr.value.req, power: ocr.value.power}, tBefore = {...ocr.at};
     for (const f of activeFields()) {
       const r = settings.regions[f.key];
-      if (!r || !ocr.running) continue;
+      if (f.type !== 'num' || !r || !ocr.running) continue;
       const c = cropProcess(r, f.key); if (!c) continue;
       const pv = $('#pv-' + f.key);
       if (pv && $('#tab-capture').classList.contains('active')) { pv.width = c.width; pv.height = c.height; pv.getContext('2d').drawImage(c, 0, 0); }
@@ -1591,6 +1631,7 @@ async function ocrLoop() {
       const prevV = ocr.value[f.key];
       ocr.value[f.key] = accept(f, v); ocr.at[f.key] = performance.now();
       if (prevV == null || JSON.stringify(prevV) !== JSON.stringify(ocr.value[f.key])) ocr.changedAt[f.key] = performance.now();
+      if (v !== prevV) { (ocr.trace ||= []).push(`${elapsed().toFixed(1)}${f.key === 'req' ? 'r' : 'p'}${v}${v !== ocr.value[f.key] ? '→' + ocr.value[f.key] : ''}`); if (ocr.trace.length > 2000) ocr.trace.splice(0, 500); }
     }
     // auto-start timer when the game's resource bar shows up
     if (settings.autoStart && !coach.running && !ocr.autoStarted && coach.acc === 0 && ocr.value.req != null) {
@@ -1620,6 +1661,86 @@ async function ocrLoop() {
     }
     if (Object.keys(drops).length) onSpend(drops);
     await sleep(Math.max(60, settings.interval - (performance.now() - t0)));
+  }
+}
+
+/* ---- game messages (optional box) ----
+   Reads the game's own text, e.g. the hint panel under the objective ("Build a Sanctum — Build to produce the Chapter elite").
+   · The game suggesting something = you don't have it yet: if the coach ticked it more than 2 minutes ago, the tick is taken back.
+   · A message saying something is built / ready / complete ticks that step.
+   Everything it reads goes into the event log. */
+const msgr = {worker: null, next: null, making: false, reads: 0, lastText: '', recent: [], done: {}};
+async function makeMsgReader() { const w = await Tesseract.createWorker('eng'); await w.setParameters({tessedit_pageseg_mode: '6'}); return w; }
+const wordSet = t => new Set(normWords(t).split(' ').filter(w => w.length > 2));
+const similar = (a, b) => { let n = 0; for (const w of a) if (b.has(w)) n++; return n / Math.max(1, a.size + b.size - n) >= 0.6; };
+const MSG_HINT = /^\W*(build|train|recruit|research|produce|construct|upgrade|purchase|equip|deploy|capture|secure|unlock|get)\s+(a|an|the|your|more|another|some|to|new)\b/i;
+const MSG_DONE = /\b(complete|completed|finished|constructed|built|ready|trained|recruited|researched|unlocked|arrived|deployed|acquired|equipped)\b/i;
+function stepSubject(st) {   // the thing a step buys, as words to look for in the game's messages
+  const p = priceFor(st.text, curBuild()?.faction);
+  if (p) return {name: p.name, keys: p.keys.filter(k => k.length >= 4)};
+  const w = normWords(st.text.replace(/\([^)]*\)/g, ' ')).replace(/^(build|train|recruit|produce|research|equip|purchase|deploy|upgrade|secure|get|construct)( (a|an|the|your|another|second|third|more|one|two|\d+))* /, '')
+    .split(/ (at|from|in|on|near|for|to) /)[0].replace(/ ?\d+$/, '').trim();
+  return w.length >= 4 ? {name: w, keys: [w]} : null;
+}
+const mentions = (text, st) => { const sj = stepSubject(st); if (!sj) return null; const t = ' ' + normWords(text) + ' '; return sj.keys.some(k => t.includes(' ' + k + ' ')) ? sj.name : null; };
+async function msgLoop() {
+  while (ocr.running) {
+    const t0 = performance.now(), r = settings.regions.msg;
+    if (r && video.videoWidth && window.Tesseract) {
+      if (msgr.next) { const old = msgr.worker; msgr.worker = msgr.next; msgr.next = null; msgr.reads = 0; old?.terminate().catch(() => {}); }
+      else if (msgr.reads > 500 && !msgr.making) { msgr.making = true; makeMsgReader().then(w => msgr.next = w, e => console.warn(e)).finally(() => msgr.making = false); }
+      if (!msgr.worker && !msgr.making) { msgr.making = true; try { msgr.worker = await makeMsgReader(); } catch (e) { console.warn(e); } msgr.making = false; }
+      const c = msgr.worker && cropProcess(r, 'msg');
+      if (c) {
+        const pv = $('#pv-msg'); if (pv && $('#tab-capture').classList.contains('active')) { pv.width = c.width; pv.height = c.height; pv.getContext('2d').drawImage(c, 0, 0); }
+        try { const text = (await msgr.worker.recognize(c)).data.text || ''; msgr.reads++; onGameMessage(text); } catch (e) { console.warn(e); }
+      }
+    }
+    await sleep(Math.max(300, 1200 - (performance.now() - t0)));
+  }
+}
+function recheckHint(lines, text, now) {
+  const b = curBuild(); if (!b) return;
+  for (let k = 0; k < b.steps.length; k++) {
+    if (!(k < coach.idx || coach.extra.has(k)) || !hasCost(b.steps[k]) || !mentions(text, b.steps[k])) continue;
+    const t = coach.tickedAt.get(k);
+    if (t && t.how !== 'msg' && now - t.at > 120000) untick(k, `the game still suggests it ("${text.slice(0, 60)}")`);
+  }
+}
+function onGameMessage(raw) {
+  const lines = raw.split('\n').map(l => l.replace(/[|_~=®©»«]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(l => l.replace(/[^a-z]/gi, '').length >= 3);
+  const text = lines.join(' / ');
+  const rd = $('#rd-msg'); if (rd) rd.textContent = text ? `"${text}"` : '(no text)';
+  if (text.replace(/[^a-z]/gi, '').length < 6) return;
+  msgr.lastText = text;
+  // the same message stays up for a while and reads a little differently each time: act once per appearance
+  const now = performance.now(), ws = wordSet(text);
+  msgr.recent = msgr.recent.filter(m => now - m.at < 6000);
+  const seen = msgr.recent.find(m => similar(m.ws, ws));
+  if (seen) { seen.at = now; if (seen.hint && now - seen.checked > 10000) { seen.checked = now; recheckHint(lines, text, now); } return; }
+  msgr.recent.push({ws, at: now});
+  log(`💬 Game: "${esc(text)}"`);
+  const b = curBuild(); if (!b || !b.steps.some(hasCost)) return;
+  const isDone = k => k < coach.idx || coach.extra.has(k);
+  const hint = lines.some(l => MSG_HINT.test(l)), doneMsg = !hint && MSG_DONE.test(text);
+  const found = b.steps.map((st, k) => ({k, name: hasCost(st) ? mentions(text, st) : null})).filter(x => x.name);
+  if (!found.length) return;
+  if (hint) {   // the game is suggesting it, so you don't have it yet
+    for (const {k} of found) {
+      const t = coach.tickedAt.get(k);
+      if (isDone(k) && t && t.how !== 'msg' && now - t.at > 120000) untick(k, `the game still suggests it ("${text.slice(0, 60)}")`);
+    }
+    // repeat the check while the hint stays up
+    Object.assign(msgr.recent[msgr.recent.length - 1], {hint: true, checked: now});
+  } else if (doneMsg) {   // one message = one thing finished; only tick if more have finished than the coach has ticked
+    const name = found[0].name, same = found.filter(x => x.name === name).map(x => x.k);
+    msgr.done[name] = (msgr.done[name] || 0) + 1;
+    const k = same.find(k => !isDone(k));
+    if (k != null && msgr.done[name] > same.filter(isDone).length) {
+      const snap = {at: now, drops: {}, idx: coach.idx, extra: new Set(coach.extra), label: `${b.steps[k].text} (the game said so)`};
+      tickStep(k, `the game says "${text.slice(0, 60)}"`, 'msg'); catchUp(b, 'the game message');
+      coach.lastSpend = snap;
+    }
   }
 }
 
