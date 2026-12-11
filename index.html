@@ -1486,7 +1486,7 @@ function settleSpend() {
 function ownedUnits() {
   const b = curBuild(), tab = REINFORCE[b?.faction]; if (!tab) return [];
   const count = {}; for (const n of coach.owned) count[n] = 1;
-  b.steps.forEach((st, k) => { if (k < coach.idx || coach.extra.has(k)) { const p = priceFor(st.text, b.faction); if (p && tab[p.name]) count[p.name] = (count[p.name] || 0) + 1; } });
+  b.steps.forEach((st, k) => { if (k < coach.idx || coach.extra.has(k) || (k < 5 && !hasCost(st))) { const p = priceFor(st.text, b.faction); if (p && tab[p.name]) count[p.name] = (count[p.name] || 0) + 1; } });
   const kind = n => PRICES[b.faction].find(it => it.name === n)?.kind;
   // how many models could be missing at once: one commander; for squads, a full squad per squad you have (at least two squads' worth)
   return Object.keys(count).filter(n => tab[n]).map(n => ({name: n, req: tab[n][0], power: tab[n][1], models: tab[n][2] * (kind(n) === 'commander' ? 1 : Math.max(2, count[n]))}));
@@ -1539,14 +1539,14 @@ function untick(k, why) {
 }
 // Once you've bought things further down the list, the steps before them must be done already:
 // steps with no cost (lobby choices, "capture resources"…) as soon as one later thing is bought,
-// and a purchase the reader didn't see (e.g. bought before capture started) once two later things are bought.
+// and a purchase the reader didn't see (e.g. bought before capture started) once three later things are bought.
 function catchUp(b, desc) {
   let i = coach.idx; const missed = [];
   while (i < b.steps.length) {
     if (coach.extra.has(i)) { i++; continue; }
     let later = 0; for (const k of coach.extra) if (k > i) later++;
     if (!later) break;
-    if (hasCost(b.steps[i])) { if (later < 2) break; missed.push(b.steps[i].text); }
+    if (hasCost(b.steps[i])) { if (later < 3) break; missed.push(b.steps[i].text); }
     i++;
   }
   if (i === coach.idx) return;
@@ -1623,49 +1623,67 @@ async function freshReader() {
 }
 
 const work = document.createElement('canvas'), wctx = work.getContext('2d', {willReadFrequently: true}), outs = {};
+const greyish = (R, G, B) => { const mx = Math.max(R, G, B); return mx - Math.min(R, G, B) <= mx * 0.4; };   // white/grey digits (and their edges blended into the brown HUD); not green income, red upkeep, coloured icons
+const NUMCROP = {colour: true, wipe: false, grow: true, lines: false};   // number-box clean-up steps (switchable for testing)
 function cropProcess(r, key) {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) return null;
-  let sx = r.x * vw, sy = r.y * vh, sw = Math.max(2, r.w * vw), sh = Math.max(2, r.h * vh);
+  const sx = r.x * vw, sy = r.y * vh, bwReal = Math.max(2, r.w * vw), sh = Math.max(2, r.h * vh);
   const sc = +settings.scale || 3, pad = 12;
-  // numbers grow (Power 39 → 392) and boxes get drawn a little tight: look a bit beyond the box on both sides,
-  // then keep any digits that run across its edges (see below)
   const num = key === 'req' || key === 'power';
-  const exL = num ? Math.min(sx, sh * 0.6) : 0, exR = num ? Math.min(vw - sx - sw, sh * 2.6) : 0;
-  sx -= exL; sw += exL + exR;
-  const W = Math.round(sw * sc), H = Math.round(sh * sc);
+  // numbers grow to the right (Power 39 → 392): also grab a strip past the box's right edge, used only for digits that run across that edge
+  const ex = num && NUMCROP.grow ? Math.min(vw - sx - bwReal, sh * 2.6) : 0;
+  const W = Math.round((bwReal + ex) * sc), H = Math.round(sh * sc), BW = Math.min(W, Math.round(bwReal * sc));   // BW = the box itself
   work.width = W; work.height = H;
   wctx.imageSmoothingEnabled = true;
-  wctx.drawImage(video, sx, sy, sw, sh, 0, 0, W, H);
+  wctx.drawImage(video, sx, sy, bwReal + ex, sh, 0, 0, W, H);
   const img = wctx.getImageData(0, 0, W, H), d = img.data, lum = new Uint8Array(W * H), histo = new Array(256).fill(0);
-  for (let p = 0, q = 0; p < d.length; p += 4, q++) { const l = (d[p] * .299 + d[p + 1] * .587 + d[p + 2] * .114) | 0; lum[q] = l; histo[l]++; }
-  const th = settings.threshold === 'auto' ? otsu(histo, W * H) : +settings.threshold;
+  for (let p = 0, q = 0; p < d.length; p += 4, q++) { const l = (d[p] * .299 + d[p + 1] * .587 + d[p + 2] * .114) | 0; lum[q] = l; if (q % W < BW) histo[l]++; }   // threshold from the box only
+  const th = settings.threshold === 'auto' ? otsu(histo, BW * H) : +settings.threshold;
   const words = key === 'msg' && settings.invert;   // the message list sits on the battlefield: keep only text colours (white, grey, yellow, green), drop brown/red ground
+  // your Requisition/Power numbers are white; icons, income "+530" (green) and upkeep "(256)" (red) are coloured: drop strongly coloured ink,
+  // unless almost nothing in the box is white (a faction whose numbers are coloured)
+  let whiteOnly = false;
+  if (num && settings.invert && NUMCROP.colour) {
+    let all = 0, white = 0;
+    for (let q = 0, p = 0; q < lum.length; q++, p += 4) if (q % W < BW && lum[q] > th) { all++; if (greyish(d[p], d[p + 1], d[p + 2])) white++; }
+    whiteOnly = all > 0 && white >= all * 0.15;
+  }
   for (let q = 0, p = 0; q < lum.length; q++, p += 4) {
     let isText = settings.invert ? lum[q] > th : lum[q] < th;
     if (words && isText) { const R = d[p], G = d[p + 1], B = d[p + 2], sat = Math.max(R, G, B) - Math.min(R, G, B); isText = sat < 55 || (R > 150 && G > 120 && B < G - 40) || (G > 150 && G > R + 30 && G > B + 30); }
+    if (whiteOnly && isText) isText = greyish(d[p], d[p + 1], d[p + 2]);
     const v = isText ? 0 : 255; d[p] = d[p + 1] = d[p + 2] = v; d[p + 3] = 255;
   }
-  let L = 0, R = W;
-  if (num) {   // where the box's edges cut through ink, widen to the whole run of characters; everything else outside the box is dropped
-    const ink = new Uint16Array(W); for (let q = 0, p = 0; q < lum.length; q++, p += 4) if (!d[p]) ink[q % W]++;
+  if (num && NUMCROP.wipe) {   // a HUD border line running through the box isn't part of the number: wipe any ink run wider than a digit could be
+    const maxRun = Math.round(H * 1.3);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; ) {
+      if (d[(y * W + x) * 4]) { x++; continue; }
+      let e = x; while (e < W && !d[(y * W + e) * 4]) e++;
+      if (e - x > maxRun) for (let k = x; k < e; k++) { const p = (y * W + k) * 4; d[p] = d[p + 1] = d[p + 2] = 255; }
+      x = e;
+    }
+  }
+  let lineRow = null;
+  if (num) {   // HUD border lines: rows that are mostly ink right across the box
+    lineRow = new Uint8Array(H); for (let y = 0; y < H; y++) { let n = 0; for (let x = 0; x < BW; x++) if (!d[(y * W + x) * 4]) n++; lineRow[y] = n > BW * 0.6 ? 1 : 0; }
+    if (NUMCROP.lines) for (let y = 0; y < H; y++) if (lineRow[y]) for (let x = 0; x < W; x++) { const p = (y * W + x) * 4; d[p] = d[p + 1] = d[p + 2] = 255; }
+  }
+  let R = num ? BW : W;   // by default, just the box
+  if (num && ex > 0 && whiteOnly) {   // white digits running across the right edge: keep the whole number
+    // HUD border lines (rows that are mostly ink across the box) would join everything into one run: leave those rows out
+    const ink = new Uint16Array(W); for (let q = 0, p = 0; q < lum.length; q++, p += 4) if (!d[p] && !lineRow[(q / W) | 0]) ink[q % W]++;
     const gap = Math.max(2, H * 0.22), minInk = Math.max(1, H * 0.04), runs = [];
     for (let x = 0, s = -1, last = -1e9; x <= W; x++) {
       const on = x < W && ink[x] >= minInk;
       if (on) { if (s < 0 || x - last > gap) { if (s >= 0) runs.push([s, last]); s = x; } last = x; }
       else if (x === W && s >= 0) runs.push([s, last]);
     }
-    const b0 = Math.round(exL * sc), b1 = Math.round((r.w * vw + exL) * sc);
-    L = b0; R = b1;
-    for (const [a, z] of runs) {
-      if (a < b0 && z >= b0) L = Math.max(a, b0 - Math.round(sh * sc * 0.6)) - 2;   // a digit cut by the left edge (at most one digit's worth, so an icon isn't pulled in)
-      if (a <= b1 && z > b1) R = z + 3;                                            // the number grew past the right edge
-    }
-    L = Math.max(0, L); R = Math.min(W, R);
+    for (const [a, z] of runs) if (a > 2 && a <= BW && z > BW && z - a < BW + H * 1.5) R = Math.min(W, z + 3);   // a run starting at the crop's very edge, or far wider than a number, isn't digits
   }
-  const out = (outs[key || '_'] ||= document.createElement('canvas')); out.width = R - L + pad * 2; out.height = H + pad * 2;
+  const out = (outs[key || '_'] ||= document.createElement('canvas')); out.width = R + pad * 2; out.height = H + pad * 2;
   const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height);
-  wctx.putImageData(img, 0, 0); o.drawImage(work, L, 0, R - L, H, pad, pad, R - L, H);
+  wctx.putImageData(img, 0, 0); o.drawImage(work, 0, 0, R, H, pad, pad, R, H);
   return out;
 }
 function otsu(h, total) {
@@ -1711,6 +1729,7 @@ async function ocrLoop() {
       ocr.raw[f.key] = text.trim();
       const rd = $('#rd-' + f.key); if (rd) rd.textContent = v == null ? `✗ "${text.trim()}"` : (typeof v === 'object' ? `${v.cur}/${v.max}` : v);
       if (v == null) continue;
+      if (f.key === 'req' && (!ocr.streakAt || performance.now() - (ocr.lastOk.req || 0) > 5000)) { ocr.streakAt = performance.now(); ocr.rises = 0; if (ocr.ready) log('Requisition was out of sight for a while: waiting for it to tick up before counting purchases again'); ocr.ready = false; }   // HUD (re)appeared
       ocr.lastOk[f.key] = performance.now();
       const prevV = ocr.value[f.key];
       ocr.value[f.key] = accept(f, v); ocr.at[f.key] = performance.now();
@@ -1718,8 +1737,9 @@ async function ocrLoop() {
       if (v !== prevV) { (ocr.trace ||= []).push(`${elapsed().toFixed(1)}${f.key === 'req' ? 'r' : 'p'}${v}${v !== ocr.value[f.key] ? '→' + ocr.value[f.key] : ''}`); if (ocr.trace.length > 2000) ocr.trace.splice(0, 500); }
     }
     // auto-start timer when the game's resource bar shows up
-    if (settings.autoStart && !coach.running && !ocr.autoStarted && coach.acc === 0 && ocr.value.req != null) {
-      ocr.autoStarted = true; startCoach(); log('Resources spotted: timer started automatically');
+    if (!ocr.ready && ocr.value.req != null && ((ocr.rises || 0) >= 1 || (performance.now() - (ocr.streakAt || 1e15) > 12000 && (!settings.regions.power || performance.now() - (ocr.lastOk.power || 0) < 3000)))) { ocr.ready = true; log(`Requisition is ticking up (${ocr.value.req}): counting purchases from now`); }
+    if (settings.autoStart && !coach.running && !ocr.autoStarted && coach.acc === 0 && ocr.ready) {
+      ocr.autoStarted = true; startCoach(); coach.acc = Math.min(15, (performance.now() - (ocr.streakAt || performance.now())) / 1000); log('Resources spotted: timer started automatically');
     }
     const drops = {};
     for (const k of ['req', 'power']) {
@@ -1728,12 +1748,14 @@ async function ocrLoop() {
       const dt = Math.max(0, ((ocr.at[k] || 0) - (tBefore[k] || 0)) / 1000), diff = a - b;
       const small = facCfg().small;
       if (diff < 0) {   // income: learn how fast this resource rises
-        const rise = -diff, normal = small ? Math.max(10, (ocr.rate[k] || 0) * dt * 3 + 4) : Math.max(k === 'power' ? 25 : 120, (ocr.rate[k] || 0) * dt * 3 + 30);
+        const rise = -diff, normal = small ? Math.max(10, (ocr.rate[k] || 0) * dt * 3 + 4) : k === 'power' ? Math.max(12, (ocr.rate[k] || 0) * dt * 3 + 8) : Math.max(60, (ocr.rate[k] || 0) * dt * 3 + 30);
         if (rise > normal) {   // jumped up far faster than income
+          if (!ocr.ready && k === 'req') ocr.streakAt = performance.now();   // still settling (HUD appearing): time the match from here
           if (!bounceBack(k, rise)) ocr.spike[k] = {at: performance.now(), rise};   // nothing to undo: maybe this HIGH number is the misread, so don't count the fall back as a purchase
           continue;
         }
         if (dt > 0.2 && rise < (k === 'power' ? 8 : 150)) { const r = rise / dt; ocr.rate[k] = ocr.rate[k] == null ? r : ocr.rate[k] * 0.8 + r * 0.2; }
+        if (k === 'req') ocr.rises = (ocr.rises || 0) + 1;
         continue;
       }
       // the drop we see is smaller than the price by the income earned between the two reads
@@ -1741,7 +1763,7 @@ async function ocrLoop() {
       const sp = ocr.spike[k];
       if (sp && performance.now() - sp.at < 8000 && Math.abs(spent - sp.rise) <= Math.max(small ? 3 : 15, sp.rise * 0.12)) { ocr.spike[k] = null; log(`🙈 Ignored a misread (${resName(k)} jumped up to ${a} and back)`); continue; }
       if (spent > (k === 'power' ? 200 : small ? 300 : 1400) || (a >= 100 && spent > (small ? 60 : 300) && lostDigit(a, b))) { log(`🙈 Ignored a misread (${resName(k)} ${a} → ${b})`); continue; }   // too big for one purchase, or a digit went missing
-      if (spent >= minDrop(k)) drops[k] = spent;
+      if (spent >= minDrop(k)) { if (ocr.ready) drops[k] = spent; else { if (k === 'req') ocr.streakAt = performance.now(); log(`🙈 Not counted: ${resName(k)} ${a} → ${b} before Requisition had ticked up once (loading screen or the HUD appearing)`); } }
     }
     if (Object.keys(drops).length) onSpend(drops);
     await sleep(Math.max(60, settings.interval - (performance.now() - t0)));
