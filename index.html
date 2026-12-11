@@ -167,7 +167,7 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
     <aside class="coach-side">
       <div class="card"><h3>Build order <span id="progressTxt" class="muted"></span></h3><div class="progress"><i id="progressBar"></i></div><ol class="steplist" id="stepList"></ol></div>
       <div class="card" id="notesCard" hidden><h3>Build notes</h3><div class="notes" id="buildNotes"></div></div>
-      <div class="card"><h3>Event log</h3><div class="log" id="log"></div></div>
+      <div class="card"><h3>Event log <span class="grow"></span><button class="btn sm" id="copyLog" title="Copy the log and reader details to paste for help">📋 Copy log</button></h3><div class="log" id="log"></div></div>
     </aside>
   </div>
 </section>
@@ -584,6 +584,18 @@ $('#btnReset').onclick = () => resetCoach();
 $('#btnNext').onclick = () => next();
 $('#btnPrev').onclick = prev;
 $('#goSetup').onclick = () => showTab('capture');
+$('#copyLog').onclick = async () => {
+  const now = performance.now(), b = curBuild();
+  const info = [
+    `Build: ${b?.name} · step ${coach.idx + 1}/${b?.steps.length} · early: [${[...coach.extra].map(k => k + 1)}] · timer ${fmt(elapsed())}`,
+    ...['req', 'power', 'squad', 'vehicle'].map(k => `${k}: value=${JSON.stringify(ocr.value[k] ?? null)} raw="${ocr.raw[k] ?? ''}" box=${settings.regions[k] ? 'yes' : 'no'} lastRead=${ocr.lastOk[k] ? ((now - ocr.lastOk[k]) / 1000).toFixed(0) + 's ago' : 'never'} lastChange=${ocr.changedAt[k] ? ((now - ocr.changedAt[k]) / 1000).toFixed(0) + 's ago' : 'never'} income/s=${(ocr.rate[k] ?? 0).toFixed(1)}`),
+    `live: req=${reading('req')} power=${reading('power')} · spend threshold ${settings.spendThreshold} · read every ${settings.interval}ms`,
+    '--- log (newest first) ---',
+    ...[...document.querySelectorAll('#log div')].map(d => d.textContent),
+  ].join('\n');
+  try { await navigator.clipboard.writeText(info); toast('Log copied. Paste it to Claude.'); }
+  catch { prompt('Copy this:', info); }
+};
 $('#btnCompact').onclick = () => document.body.classList.toggle('compact');
 $('#optVoice').checked = settings.voice;
 $('#optVoice').onchange = e => { settings.voice = e.target.checked; saveSettings(); if (!settings.voice) speechSynthesis.cancel(); };
@@ -688,24 +700,28 @@ const costOf = st => ({req: +st.req || 0, power: +st.power || 0});
 const hasCost = st => !!(st && (+st.req || +st.power));
 const isFree = st => st && !hasCost(st) && st.advance !== 'manual';   // research (time only) and free actions
 // is this resource being read right now? (box set and a good reading in the last few seconds)
-const reading = k => !!settings.regions[k] && performance.now() - (ocr.lastOk[k] || 0) < 8000;
+const reading = k => !!settings.regions[k] && performance.now() - (ocr.lastOk[k] || 0) < 8000
+  && performance.now() - (ocr.changedAt[k] || 0) < 90000;   // a number that never moves isn't really your Power/Requisition
 function fitsExactly(st, d, live) {
   const c = costOf(st); if (!c.req && !c.power) return null;
   let err = 0, used = 0;
   for (const k of ['req', 'power']) {
     if (!live[k]) continue;   // e.g. Power not found yet: judge on Requisition alone
     const got = d[k] || 0, need = c[k];
-    if (need) { if (got < need * 0.75 - 4 || got > need * 1.25 + 12) return null; err += Math.abs(got - need) / need; used++; }
+    if (need) {
+      if (k === 'power' && got < need * 0.5) { err += 0.1; continue; }   // Power drop not seen (misread / arrived late): don't block, just count it as a weaker match
+      if (got < need * 0.75 - 4 || got > need * 1.25 + 12) return null; err += Math.abs(got - need) / need; used++;
+    }
     else { if (got >= (k === 'power' ? 8 : 25)) return null; err += got / (k === 'power' ? 10 : 50); }   // it dropped but this item doesn't cost it
   }
-  return used ? err : null;
+  return used || (live.req && !c.req) ? err : null;
 }
 function onSpend(drops) {
-  if (!coach.pend) { coach.pend = {req: 0, power: 0}; sleep(1100).then(settleSpend); }
+  if (!coach.pend) { coach.pend = {req: 0, power: 0}; sleep(2500).then(settleSpend); }
   for (const k in drops) coach.pend[k] += drops[k];
 }
 function settleSpend() {
-  const drops = coach.pend; coach.pend = null;
+  const drops = coach.pend; coach.pend = null; if (!drops) return;
   for (const k of ['req', 'power']) if (!drops[k]) delete drops[k];
   const desc = Object.entries(drops).map(([k, v]) => `${v} ${k}`).join(' + ');
   log(`💸 Spent ${desc}`);
@@ -720,12 +736,12 @@ function settleSpend() {
   let rem = {...drops};
   // 1) one purchase that matches the drop exactly (closest match wins, earlier steps on a tie)
   let best = null;
-  cands.forEach((k, rank) => { let e = fitsExactly(b.steps[k], rem, live); if (e == null) return; e += rank * 0.03; if (best == null || e < best.e) best = {k, e}; });   // small preference for the step that comes first
+  cands.forEach((k, rank) => { let e = fitsExactly(b.steps[k], rem, live); if (e == null) return; e += rank * 0.05; if (best == null || e < best.e) best = {k, e}; });   // small preference for the step that comes first
   if (best) hits.push(best.k);
   else {
     // 2) several things bought between two reads: take steps in order while the money covers them
     for (const k of cands) {
-      const c = costOf(b.steps[k]); if (!live.power) c.power = 0; if (!live.req) c.req = 0;
+      const c = costOf(b.steps[k]); if (!live.power || !(rem.power > 0)) c.power = 0; if (!live.req) c.req = 0;
       if (!c.req && !c.power) continue;
       if ((rem.req || 0) >= c.req * 0.85 && (rem.power || 0) >= c.power * 0.85) { hits.push(k); rem.req = (rem.req || 0) - c.req; rem.power = (rem.power || 0) - c.power; }
       if ((rem.req || 0) < settings.spendThreshold && (rem.power || 0) < 8) break;
@@ -748,7 +764,7 @@ function legacySpend(b, drops, desc) {   // builds without costs: any purchase c
 }
 
 /* ============ SCREEN READING (OCR) ============ */
-const ocr = {stream: null, worker: null, running: false, hist: {}, value: {}, raw: {}, lastOk: {}, at: {}, rate: {}, autoStarted: false, busy: false};
+const ocr = {stream: null, worker: null, running: false, hist: {}, value: {}, raw: {}, lastOk: {}, at: {}, rate: {}, changedAt: {}, autoStarted: false, busy: false};
 const video = $('#capVideo');
 
 async function startCapture() {
@@ -772,7 +788,7 @@ async function startCapture() {
 function stopCapture() {
   ocr.running = false;
   ocr.stream?.getTracks().forEach(t => t.stop()); ocr.stream = null; video.srcObject = null;
-  ocr.value = {}; ocr.hist = {}; ocr.raw = {}; ocr.lastOk = {}; ocr.at = {}; ocr.rate = {};
+  ocr.value = {}; ocr.hist = {}; ocr.raw = {}; ocr.lastOk = {}; ocr.at = {}; ocr.rate = {}; ocr.changedAt = {};
   $('#btnCap').disabled = false; $('#btnCapStop').disabled = true; setPill();
   $('#ocrStatus').textContent = '';
 }
@@ -858,7 +874,9 @@ async function ocrLoop() {
       const rd = $('#rd-' + f.key); if (rd) rd.textContent = v == null ? `✗ "${text.trim()}"` : (typeof v === 'object' ? `${v.cur}/${v.max}` : v);
       if (v == null) continue;
       ocr.lastOk[f.key] = performance.now();
+      const prevV = ocr.value[f.key];
       ocr.value[f.key] = accept(f, v); ocr.at[f.key] = performance.now();
+      if (prevV == null || JSON.stringify(prevV) !== JSON.stringify(ocr.value[f.key])) ocr.changedAt[f.key] = performance.now();
     }
     // auto-start timer when the game's resource bar shows up
     if (settings.autoStart && !coach.running && !ocr.autoStarted && coach.acc === 0 && ocr.value.req != null) {
