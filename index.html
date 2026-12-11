@@ -667,11 +667,11 @@ function updateLiveBits() {
     const v = ocr.value[f.key];
     $('#v-' + f.key).textContent = v == null ? '—' : (typeof v === 'object' ? `${v.cur}/${v.max}` : v);
   }
-  $('#setupWarn').hidden = !(ocr.stream && !settings.regions.req);
+  $('#setupWarn').hidden = !(ocr.stream && (!settings.regions.req || (!settings.regions.power && autoBusy)));
   const rs = $('#readerStatus');
   if (ocr.running && settings.regions.req) {
     const age = ocr.lastOk.req ? (performance.now() - ocr.lastOk.req) / 1000 : Infinity;
-    if (age < 5) { rs.className = 'reader-status ok'; rs.textContent = `✓ Reader is seeing your Requisition (${ocr.value.req}). Buying something moves the list on automatically${coach.running ? '' : ', and resumes the timer'}.`; }
+    if (age < 5) { rs.className = 'reader-status ok'; rs.textContent = `✓ Reader is seeing your Requisition (${ocr.value.req}). Buying something moves the list on automatically${coach.running ? '' : ', and resumes the timer'}.${reading('power') ? '' : ' Power isn\'t being read yet, so purchases are matched on Requisition only.'}`; }
     else { rs.className = 'reader-status bad'; rs.textContent = `✗ The reader can't make out your Requisition number (it reads: "${ocr.raw.req || 'nothing'}"). Redraw the box tightly around just the digits, or change "Text colour" / "Contrast threshold" in Live Screen Setup.`; }
   } else rs.textContent = '';
   const mb = $('#modeBadge');
@@ -687,15 +687,18 @@ function updateLiveBits() {
 const costOf = st => ({req: +st.req || 0, power: +st.power || 0});
 const hasCost = st => !!(st && (+st.req || +st.power));
 const isFree = st => st && !hasCost(st) && st.advance !== 'manual';   // research (time only) and free actions
-function fitsExactly(st, d) {
+// is this resource being read right now? (box set and a good reading in the last few seconds)
+const reading = k => !!settings.regions[k] && performance.now() - (ocr.lastOk[k] || 0) < 8000;
+function fitsExactly(st, d, live) {
   const c = costOf(st); if (!c.req && !c.power) return null;
-  let err = 0;
+  let err = 0, used = 0;
   for (const k of ['req', 'power']) {
+    if (!live[k]) continue;   // e.g. Power not found yet: judge on Requisition alone
     const got = d[k] || 0, need = c[k];
-    if (need) { if (got < need * 0.8 || got > need * 1.2 + 12) return null; err += Math.abs(got - need) / need; }
-    else if (got >= 8) return null;
+    if (need) { if (got < need * 0.75 - 4 || got > need * 1.25 + 12) return null; err += Math.abs(got - need) / need; used++; }
+    else { if (got >= (k === 'power' ? 8 : 25)) return null; err += got / (k === 'power' ? 10 : 50); }   // it dropped but this item doesn't cost it
   }
-  return err;
+  return used ? err : null;
 }
 function onSpend(drops) {
   if (!coach.pend) { coach.pend = {req: 0, power: 0}; sleep(1100).then(settleSpend); }
@@ -712,16 +715,18 @@ function settleSpend() {
   if (!b.steps.some(hasCost)) return legacySpend(b, drops, desc);
   // look at the next few paid steps
   const cands = []; for (let k = coach.idx; k < b.steps.length && cands.length < 8; k++) if (open(k) && hasCost(b.steps[k]) && b.steps[k].advance !== 'manual') cands.push(k);
+  const live = {req: reading('req'), power: reading('power')};
   const hits = [];
   let rem = {...drops};
   // 1) one purchase that matches the drop exactly (closest match wins, earlier steps on a tie)
   let best = null;
-  for (const k of cands) { const e = fitsExactly(b.steps[k], rem); if (e != null && (best == null || e < best.e - 0.02)) best = {k, e}; }
+  cands.forEach((k, rank) => { let e = fitsExactly(b.steps[k], rem, live); if (e == null) return; e += rank * 0.03; if (best == null || e < best.e) best = {k, e}; });   // small preference for the step that comes first
   if (best) hits.push(best.k);
   else {
     // 2) several things bought between two reads: take steps in order while the money covers them
     for (const k of cands) {
-      const c = costOf(b.steps[k]);
+      const c = costOf(b.steps[k]); if (!live.power) c.power = 0; if (!live.req) c.req = 0;
+      if (!c.req && !c.power) continue;
       if ((rem.req || 0) >= c.req * 0.85 && (rem.power || 0) >= c.power * 0.85) { hits.push(k); rem.req = (rem.req || 0) - c.req; rem.power = (rem.power || 0) - c.power; }
       if ((rem.req || 0) < settings.spendThreshold && (rem.power || 0) < 8) break;
     }
@@ -743,7 +748,7 @@ function legacySpend(b, drops, desc) {   // builds without costs: any purchase c
 }
 
 /* ============ SCREEN READING (OCR) ============ */
-const ocr = {stream: null, worker: null, running: false, hist: {}, value: {}, raw: {}, lastOk: {}, autoStarted: false, busy: false};
+const ocr = {stream: null, worker: null, running: false, hist: {}, value: {}, raw: {}, lastOk: {}, at: {}, rate: {}, autoStarted: false, busy: false};
 const video = $('#capVideo');
 
 async function startCapture() {
@@ -758,7 +763,7 @@ async function startCapture() {
     await ensureWorker();
     ocr.running = true; setPill(); log('🎥 Screen capture started');
     ocrLoop();
-    if (!settings.regions.req) { await sleep(1500); autoDetectLoop(); }
+    if (!settings.regions.req || !settings.regions.power) { await sleep(1500); autoDetectLoop(); }
   } catch (err) {
     if (err?.name !== 'NotAllowedError') alert('Could not start capture: ' + (err?.message || err));
     stopCapture();
@@ -767,7 +772,7 @@ async function startCapture() {
 function stopCapture() {
   ocr.running = false;
   ocr.stream?.getTracks().forEach(t => t.stop()); ocr.stream = null; video.srcObject = null;
-  ocr.value = {}; ocr.hist = {}; ocr.raw = {}; ocr.lastOk = {};
+  ocr.value = {}; ocr.hist = {}; ocr.raw = {}; ocr.lastOk = {}; ocr.at = {}; ocr.rate = {};
   $('#btnCap').disabled = false; $('#btnCapStop').disabled = true; setPill();
   $('#ocrStatus').textContent = '';
 }
@@ -839,7 +844,7 @@ function accept(f, v) {
 }
 async function ocrLoop() {
   while (ocr.running) {
-    const t0 = performance.now(), before = {req: ocr.value.req, power: ocr.value.power};
+    const t0 = performance.now(), before = {req: ocr.value.req, power: ocr.value.power}, tBefore = {...ocr.at};
     for (const f of FIELDS) {
       const r = settings.regions[f.key];
       if (!r || !ocr.running) continue;
@@ -853,7 +858,7 @@ async function ocrLoop() {
       const rd = $('#rd-' + f.key); if (rd) rd.textContent = v == null ? `✗ "${text.trim()}"` : (typeof v === 'object' ? `${v.cur}/${v.max}` : v);
       if (v == null) continue;
       ocr.lastOk[f.key] = performance.now();
-      ocr.value[f.key] = accept(f, v);
+      ocr.value[f.key] = accept(f, v); ocr.at[f.key] = performance.now();
     }
     // auto-start timer when the game's resource bar shows up
     if (settings.autoStart && !coach.running && !ocr.autoStarted && coach.acc === 0 && ocr.value.req != null) {
@@ -862,7 +867,15 @@ async function ocrLoop() {
     const drops = {};
     for (const k of ['req', 'power']) {
       const a = before[k], b = ocr.value[k];
-      if (a != null && b != null && a - b >= (k === 'power' ? 3 : settings.spendThreshold) && a - b < 5000) drops[k] = a - b;
+      if (a == null || b == null) continue;
+      const dt = Math.max(0, ((ocr.at[k] || 0) - (tBefore[k] || 0)) / 1000), diff = a - b;
+      if (diff < 0) {   // income: learn how fast this resource rises
+        if (dt > 0.2 && -diff < 150) { const r = -diff / dt; ocr.rate[k] = ocr.rate[k] == null ? r : ocr.rate[k] * 0.8 + r * 0.2; }
+        continue;
+      }
+      // the drop we see is smaller than the price by the income earned between the two reads
+      const spent = diff > 0 ? Math.round(diff + Math.min(60, (ocr.rate[k] || 0) * dt)) : 0;
+      if (spent >= (k === 'power' ? 3 : settings.spendThreshold) && diff < 5000) drops[k] = spent;
     }
     if (Object.keys(drops).length) onSpend(drops);
     await sleep(Math.max(60, settings.interval - (performance.now() - t0)));
@@ -993,8 +1006,21 @@ async function autoDetect(manual) {
     const near = (p, q) => Math.abs((p.x + p.w / 2) - (q.x + q.w / 2)) < 0.02 && Math.abs((p.y + p.h / 2) - (q.y + q.h / 2)) < 0.015;
     const items = a.map(p => { const q = b.find(q => near(p, q) && q.cap === p.cap); return q ? {...q, before: p.text} : null; }).filter(Boolean);
     const nums = items.filter(t => !t.cap), caps = items.filter(t => t.cap).sort((p, q) => p.y - q.y || p.x - q.x);
+    const R0 = settings.regions.req;
+    const inReqBox = t => R0 && t.x + t.w / 2 > R0.x && t.x + t.w / 2 < R0.x + R0.w && t.y + t.h / 2 > R0.y && t.y + t.h / 2 < R0.y + R0.h;
     let growing = nums.filter(t => +t.text > +t.before).sort((p, q) => p.y - q.y || p.x - q.x);
     let guessed = false;
+    if (R0 && !manual) {   // Requisition already known: only look for Power
+      const rc = {x: R0.x + R0.w / 2, y: R0.y + R0.h / 2}, dist = t => Math.hypot(t.x + t.w / 2 - rc.x, (t.y + t.h / 2 - rc.y) * 2);
+      let p = growing.filter(t => !inReqBox(t)).sort((a, b) => dist(a) - dist(b))[0];
+      // Power rises slowly; if nothing rose, take the closest number on the same line as Requisition
+      if (!p) p = nums.filter(t => !inReqBox(t) && Math.abs(t.y + t.h / 2 - rc.y) < 0.02 && Math.abs(t.x - rc.x) < 0.25).sort((a, b) => dist(a) - dist(b))[0];
+      if (!p) { setAuto('✓ Requisition found. Still looking for <b>Power</b>… (or drag a box around it in Live Screen Setup)'); return false; }
+      settings.regions.power = boxFor(p); ocr.hist.power = []; delete ocr.value.power; saveSettings(); renderCapture();
+      setAuto(`✓ <b>Found Power</b> (${p.text}). Check it in Live Screen Setup. If Requisition and Power are the wrong way round, press ⇄ Swap.`);
+      log(`✨ Auto-found Power (${p.text})`);
+      return true;
+    }
     if (!growing.length && manual) { growing = nums.filter(t => +t.text >= 10).sort((p, q) => p.y - q.y || p.x - q.x); guessed = true; }
     if (!growing.length) {
       setAuto(`Couldn't find your resources yet${nums.length ? '. Their numbers weren\'t going up (is the game paused, or still loading?)' : ''}. I'll keep trying, or you can drag the boxes yourself in Live Screen Setup.`);
@@ -1018,7 +1044,7 @@ async function autoDetect(manual) {
   finally { autoBusy = false; try { await w?.terminate(); } catch {} }
 }
 async function autoDetectLoop() {
-  while (ocr.stream && !settings.regions.req) {
+  while (ocr.stream && (!settings.regions.req || !settings.regions.power)) {
     if (await autoDetect(false)) return;
     await sleep(12000);
   }
