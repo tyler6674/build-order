@@ -1333,6 +1333,8 @@ function updateLiveBits() {
     const age = ocr.lastOk.req ? (performance.now() - ocr.lastOk.req) / 1000 : Infinity;
     if (age < 5) { rs.className = 'reader-status ok'; rs.textContent = `✓ Reader is seeing your ${resName('req')} (${ocr.value.req}). Buying something moves the list on automatically${coach.running ? '' : ', and resumes the timer'}.${!usesPower() || reading('power') ? '' : ' Power isn\'t being read yet, so purchases are matched on Requisition only.'}`; }
     else { rs.className = 'reader-status bad'; rs.textContent = `✗ The reader can't make out your Requisition number (it reads: "${ocr.raw.req || 'nothing'}"). Redraw the box tightly around just the digits, or change "Text colour" / "Contrast threshold" in Live Screen Setup.`; }
+    const pAge = ocr.lastOk.power ? (performance.now() - ocr.lastOk.power) / 1000 : Infinity;
+    if (age < 5 && usesPower() && settings.regions.power && pAge >= 5 && performance.now() - (ocr.startedAt || 0) > 8000) { rs.className = 'reader-status bad'; rs.textContent = `✗ The reader can't make out your Power number (it reads: "${ocr.raw.power || 'nothing'}"). Open Live Screen Setup and check the Power box sits over the number. Requisition (${ocr.value.req}) is being read fine.`; }
   } else rs.textContent = '';
   const mb = $('#modeBadge');
   if (liveActive()) { mb.className = 'badge live'; mb.textContent = '● LIVE: reading your screen'; }
@@ -1455,7 +1457,7 @@ function settleSpend() {
       if ((rem.req || 0) >= c.req * 0.85 && (rem.power || 0) >= c.power * 0.85) { hits.push(k); rem.req = (rem.req || 0) - c.req; rem.power = (rem.power || 0) - c.power; }
       if ((rem.req || 0) < minDrop('req') && (rem.power || 0) < 8) break;
     }
-    if (!hits.length || (rem.req || 0) > minDrop('req') * 3) { log(`…${desc} doesn't match anything coming up (reinforcing or an extra unit?), list unchanged`); return; }
+    if (!hits.length || (rem.req || 0) > minDrop('req') * 3 || (live.power && (rem.power || 0) >= Math.max(8, (drops.power || 0) * 0.3))) {   /* money left over that nothing explains: it was something else */ log(`…${desc} doesn't match anything coming up (reinforcing or an extra unit?), list unchanged`); return; }
   }
   coach.lastSpend = {at: performance.now(), drops, idx: coach.idx, extra: new Set(coach.extra), label: hits.map(k => b.steps[k].text).join(' + ') + ` (${desc})`};
   for (const k of hits) tickStep(k, `bought for ${desc}`, 'spend');
@@ -1515,7 +1517,7 @@ async function startCapture() {
     setPill();
     calLoop();
     await ensureWorker();
-    ocr.running = true; setPill(); log('🎥 Screen capture started');
+    ocr.running = true; ocr.startedAt = performance.now(); setPill(); log('🎥 Screen capture started');
     ocrLoop(); msgLoop();
     if (!settings.regions.req || (usesPower() && !settings.regions.power)) { await sleep(1500); autoDetectLoop(); }
   } catch (err) {
@@ -1566,8 +1568,13 @@ const work = document.createElement('canvas'), wctx = work.getContext('2d', {wil
 function cropProcess(r, key) {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) return null;
-  const sx = r.x * vw, sy = r.y * vh, sw = Math.max(2, r.w * vw), sh = Math.max(2, r.h * vh);
+  let sx = r.x * vw, sy = r.y * vh, sw = Math.max(2, r.w * vw), sh = Math.max(2, r.h * vh);
   const sc = +settings.scale || 3, pad = 12;
+  // numbers grow (Power 39 → 392) and boxes get drawn a little tight: look a bit beyond the box on both sides,
+  // then keep any digits that run across its edges (see below)
+  const num = key === 'req' || key === 'power';
+  const exL = num ? Math.min(sx, sh * 0.6) : 0, exR = num ? Math.min(vw - sx - sw, sh * 2.6) : 0;
+  sx -= exL; sw += exL + exR;
   const W = Math.round(sw * sc), H = Math.round(sh * sc);
   work.width = W; work.height = H;
   wctx.imageSmoothingEnabled = true;
@@ -1581,9 +1588,26 @@ function cropProcess(r, key) {
     if (words && isText) { const R = d[p], G = d[p + 1], B = d[p + 2], sat = Math.max(R, G, B) - Math.min(R, G, B); isText = sat < 55 || (R > 150 && G > 120 && B < G - 40) || (G > 150 && G > R + 30 && G > B + 30); }
     const v = isText ? 0 : 255; d[p] = d[p + 1] = d[p + 2] = v; d[p + 3] = 255;
   }
-  const out = (outs[key || '_'] ||= document.createElement('canvas')); out.width = W + pad * 2; out.height = H + pad * 2;
+  let L = 0, R = W;
+  if (num) {   // where the box's edges cut through ink, widen to the whole run of characters; everything else outside the box is dropped
+    const ink = new Uint16Array(W); for (let q = 0, p = 0; q < lum.length; q++, p += 4) if (!d[p]) ink[q % W]++;
+    const gap = Math.max(2, H * 0.22), minInk = Math.max(1, H * 0.04), runs = [];
+    for (let x = 0, s = -1, last = -1e9; x <= W; x++) {
+      const on = x < W && ink[x] >= minInk;
+      if (on) { if (s < 0 || x - last > gap) { if (s >= 0) runs.push([s, last]); s = x; } last = x; }
+      else if (x === W && s >= 0) runs.push([s, last]);
+    }
+    const b0 = Math.round(exL * sc), b1 = Math.round((r.w * vw + exL) * sc);
+    L = b0; R = b1;
+    for (const [a, z] of runs) {
+      if (a < b0 && z >= b0) L = Math.max(a, b0 - Math.round(sh * sc * 0.6)) - 2;   // a digit cut by the left edge (at most one digit's worth, so an icon isn't pulled in)
+      if (a <= b1 && z > b1) R = z + 3;                                            // the number grew past the right edge
+    }
+    L = Math.max(0, L); R = Math.min(W, R);
+  }
+  const out = (outs[key || '_'] ||= document.createElement('canvas')); out.width = R - L + pad * 2; out.height = H + pad * 2;
   const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height);
-  wctx.putImageData(img, 0, 0); o.drawImage(work, pad, pad);
+  wctx.putImageData(img, 0, 0); o.drawImage(work, L, 0, R - L, H, pad, pad, R - L, H);
   return out;
 }
 function otsu(h, total) {
