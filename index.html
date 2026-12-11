@@ -110,7 +110,10 @@ table.steps .acts{white-space:nowrap;width:1%}
 .help code{background:#0f1216;padding:1px 6px;border-radius:4px;border:1px solid var(--line)}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#22282f;border:1px solid var(--gold);padding:10px 16px;border-radius:9px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:20}
 #toast.show{opacity:1}
-video#capVideo{display:none}
+video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;pointer-events:none}
+.setup-warn{display:flex;gap:14px;align-items:center;margin-bottom:14px;border-color:#8a6a20;background:#2a2010;color:#ffe0a8}
+.setup-warn[hidden]{display:none}
+.reader-status{font-size:12px;color:var(--muted);margin-top:-6px}.reader-status.bad{color:#ffb3aa}.reader-status.ok{color:#9fdcb0}
 @media (max-width:950px){.coach-grid,.cal-grid{grid-template-columns:1fr}.res-row{grid-template-columns:repeat(2,1fr)}.ed-meta{grid-template-columns:1fr 1fr}}
 </style>
 </head>
@@ -139,6 +142,11 @@ video#capVideo{display:none}
     <label class="toggle"><input type="checkbox" id="optVoice"> 🔊 Voice</label>
     <button class="btn ghost" id="btnCompact" title="Minimal view for a small window on a second monitor">⇲ Compact</button>
   </div>
+  <div class="card setup-warn" id="setupWarn" hidden>
+    <span style="font-size:22px">⚠</span>
+    <div class="grow"><b>Live reading needs one more step.</b> Your screen is being shared, but the coach doesn't know where your resource numbers are yet. Open <i>Live Screen Setup</i> and drag a box around your <b>Requisition</b> number (and Power, if you like).</div>
+    <button class="btn primary" id="goSetup">Go to Live Screen Setup →</button>
+  </div>
   <div class="coach-grid">
     <div class="coach-main">
       <div class="res-row">
@@ -147,6 +155,7 @@ video#capVideo{display:none}
         <div class="res"><span class="lbl">Squad cap</span><span class="val" id="v-squad">—</span></div>
         <div class="res"><span class="lbl">Vehicle cap</span><span class="val" id="v-vehicle">—</span></div>
       </div>
+      <div class="reader-status" id="readerStatus"></div>
       <div class="card current" id="currentCard"></div>
       <div class="nav-row">
         <button class="btn big" id="btnPrev">◀ Back</button>
@@ -272,7 +281,15 @@ const fmt = sec => { if (sec == null || sec === '' || isNaN(sec)) return ''; sec
 const parseTime = s => { s = String(s ?? '').trim(); if (!s) return null; if (s.includes(':')) { const [m, x] = s.split(':'); const v = (+m) * 60 + (+x || 0); return isNaN(v) ? null : v; } const v = +s; return isNaN(v) ? null : v; };
 const numOrNull = v => { if (v === '' || v == null) return null; const n = +v; return isNaN(n) ? null : n; };
 const uid = () => Math.random().toString(36).slice(2, 10);
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+/* Timers run in a Web Worker: Chrome slows normal page timers to a crawl when the window is behind the game */
+const sleep = (() => {
+  try {
+    const w = new Worker(URL.createObjectURL(new Blob(['onmessage=e=>setTimeout(()=>postMessage(e.data.id),e.data.ms)'], {type: 'text/javascript'})));
+    const pending = new Map(); let n = 0;
+    w.onmessage = e => { const r = pending.get(e.data); pending.delete(e.data); r && r(); };
+    return ms => new Promise(r => { const id = ++n; pending.set(id, r); w.postMessage({id, ms}); });
+  } catch { return ms => new Promise(r => setTimeout(r, ms)); }
+})();
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200); }
 function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: 'application/json'})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
 const toB64 = s => btoa(unescape(encodeURIComponent(s)));
@@ -556,6 +573,7 @@ $('#btnStart').onclick = () => coach.running ? pauseCoach() : startCoach();
 $('#btnReset').onclick = () => resetCoach();
 $('#btnNext').onclick = () => next();
 $('#btnPrev').onclick = prev;
+$('#goSetup').onclick = () => showTab('capture');
 $('#btnCompact').onclick = () => document.body.classList.toggle('compact');
 $('#optVoice').checked = settings.voice;
 $('#optVoice').onchange = e => { settings.voice = e.target.checked; saveSettings(); if (!settings.voice) speechSynthesis.cancel(); };
@@ -639,12 +657,19 @@ function updateLiveBits() {
     const v = ocr.value[f.key];
     $('#v-' + f.key).textContent = v == null ? '—' : (typeof v === 'object' ? `${v.cur}/${v.max}` : v);
   }
+  $('#setupWarn').hidden = !(ocr.stream && !settings.regions.req);
+  const rs = $('#readerStatus');
+  if (ocr.running && settings.regions.req) {
+    const age = ocr.lastOk.req ? (performance.now() - ocr.lastOk.req) / 1000 : Infinity;
+    if (age < 5) { rs.className = 'reader-status ok'; rs.textContent = `✓ Reader is seeing your Requisition (${ocr.value.req}). Buying something moves the list on automatically${coach.running ? '' : ', and resumes the timer'}.`; }
+    else { rs.className = 'reader-status bad'; rs.textContent = `✗ The reader can't make out your Requisition number (it reads: "${ocr.raw.req || 'nothing'}"). Redraw the box tightly around just the digits, or change "Text colour" / "Contrast threshold" in Live Screen Setup.`; }
+  } else rs.textContent = '';
   const mb = $('#modeBadge');
   if (liveActive()) { mb.className = 'badge live'; mb.textContent = '● LIVE: reading your screen'; }
   else if (ocr.running) { mb.className = 'badge warn'; mb.textContent = 'Capturing: mark Requisition in Live Screen Setup'; }
   else { mb.className = 'badge'; mb.textContent = 'Timer only'; }
 }
-setInterval(tick, 200);
+(async () => { for (;;) { try { tick(); } catch (e) { console.error(e); } await sleep(200); } })();
 
 /* spend detection → auto advance */
 function onSpend(drops) {
@@ -654,7 +679,7 @@ function onSpend(drops) {
   // a research/build that costs req AND power can show up as two drops a moment apart, so count it once
   if (now - coach.lastAdv.t < 1500 && keys.every(k => coach.lastAdv.res.includes(k))) { log(`Spent ${desc} (counted with the last step)`); return; }
   log(`💸 Spent ${desc}`);
-  if (!coach.running) return;
+  if (!coach.running) { startCoach(); log('Purchase seen while paused: timer resumed'); }
   const b = curBuild(); if (!b) return;
   let j = coach.idx;
   while (j < b.steps.length && j < coach.idx + 2 && b.steps[j].advance === 'time') j++;   // skip over free "time" steps
@@ -679,7 +704,7 @@ function onSpend(drops) {
 }
 
 /* ============ SCREEN READING (OCR) ============ */
-const ocr = {stream: null, worker: null, running: false, hist: {}, value: {}, raw: {}, autoStarted: false, busy: false};
+const ocr = {stream: null, worker: null, running: false, hist: {}, value: {}, raw: {}, lastOk: {}, autoStarted: false, busy: false};
 const video = $('#capVideo');
 
 async function startCapture() {
@@ -702,7 +727,7 @@ async function startCapture() {
 function stopCapture() {
   ocr.running = false;
   ocr.stream?.getTracks().forEach(t => t.stop()); ocr.stream = null; video.srcObject = null;
-  ocr.value = {}; ocr.hist = {}; ocr.raw = {};
+  ocr.value = {}; ocr.hist = {}; ocr.raw = {}; ocr.lastOk = {};
   $('#btnCap').disabled = false; $('#btnCapStop').disabled = true; setPill();
   $('#ocrStatus').textContent = '';
 }
@@ -785,6 +810,7 @@ async function ocrLoop() {
       ocr.raw[f.key] = text.trim();
       const rd = $('#rd-' + f.key); if (rd) rd.textContent = v == null ? `✗ "${text.trim()}"` : (typeof v === 'object' ? `${v.cur}/${v.max}` : v);
       if (v == null) continue;
+      ocr.lastOk[f.key] = performance.now();
       ocr.value[f.key] = accept(f, v);
     }
     // auto-start timer when the game's resource bar shows up
