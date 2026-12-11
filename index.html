@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dawn of War — Build Order Coach</title>
+<style>
+:root{--bg:#0d0f12;--panel:#161a20;--panel2:#1d222a;--line:#2b323d;--text:#e7e2d6;--muted:#9a978f;--gold:#d4a73c;--gold2:#f0c75e;--red:#d0574a;--green:#58b874;--blue:#5a9be0;--amber:#e0a040;--r:10px}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#1b1d24,#0a0b0d 65%) fixed;color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif;min-height:100vh}
+header{display:flex;align-items:center;gap:18px;padding:10px 18px;border-bottom:1px solid var(--line);background:#0b0d10e0;position:sticky;top:0;z-index:5;backdrop-filter:blur(6px);flex-wrap:wrap}
+.logo{font-weight:800;letter-spacing:.08em;color:var(--gold);text-transform:uppercase;font-size:15px}
+.logo small{display:block;color:var(--muted);font-weight:500;letter-spacing:.02em;text-transform:none;font-size:11px}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:none;border:1px solid transparent;color:var(--muted);padding:7px 13px;border-radius:8px;cursor:pointer;font:inherit}
+nav button:hover{color:var(--text)}
+nav button.active{color:var(--text);border-color:var(--line);background:var(--panel)}
+#capPill{margin-left:auto}
+main{padding:18px;max-width:1400px;margin:0 auto}
+section.tab{display:none}section.tab.active{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+h2{margin:0 0 12px;font-size:20px}h3{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);display:flex;align-items:center;gap:8px}
+.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 13px;cursor:pointer;font:inherit;white-space:nowrap}
+.btn:hover{border-color:#46505e}.btn:disabled{opacity:.45;cursor:default}
+.btn.primary{background:linear-gradient(#d8ac44,#b58a26);color:#1a1405;border-color:#e3bb5b;font-weight:700}
+.btn.danger{color:#ffb3aa;border-color:#5a2e2a}.btn.ghost{background:none}.btn.sm{padding:4px 8px;font-size:12px}
+.btn.big{font-size:17px;padding:14px 18px}
+input,select,textarea{background:#0f1216;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:7px 9px;font:inherit}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--gold)}
+textarea{width:100%;resize:vertical}
+label.toggle{display:inline-flex;gap:6px;align-items:center;cursor:pointer;color:var(--muted)}
+.badge{display:inline-block;padding:3px 9px;border-radius:99px;font-size:12px;border:1px solid var(--line);color:var(--muted);background:#0f1216}
+.badge.live{color:#bff0cd;border-color:#2f6b40;background:#11241a}.badge.warn{color:#ffe0a8;border-color:#6b5226;background:#2a2010}
+.badge.preset{color:#cfe2ff;border-color:#2c4a6e;background:#101b2a}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.muted{color:var(--muted)}.grow{flex:1}
+/* coach */
+.coach-top{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+#buildSelect{min-width:280px;font-size:15px}
+.clock{font:700 34px/1 Consolas,monospace;color:var(--gold2);min-width:110px;text-align:center;letter-spacing:.04em}
+.coach-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:14px}
+.coach-main{display:flex;flex-direction:column;gap:14px}.coach-side{display:flex;flex-direction:column;gap:14px}
+.res-row{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.res{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}
+.res .lbl{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.res .val{font:700 24px/1.2 Consolas,monospace}
+.res.req .val{color:#f0d070}.res.power .val{color:#7fc4ff}
+.current{border-color:#6b5524;background:linear-gradient(180deg,#221d12,#161a20 70%);padding:20px}
+.current .stepno{color:var(--gold);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:12px}
+.current .action{font-size:30px;font-weight:750;line-height:1.2;margin:6px 0 6px}
+.current .detail{color:#cfc8b8;font-size:15px}
+.current .meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.chip{font-size:12px;padding:3px 9px;border-radius:6px;background:#0f1216;border:1px solid var(--line)}
+.chip.req{color:#f0d070}.chip.power{color:#7fc4ff}
+.timing{margin-top:12px;font-weight:600}.timing.ok{color:var(--green)}.timing.late{color:var(--red)}.timing.early{color:var(--blue)}
+.afford{margin-top:12px;display:grid;gap:6px}
+.bar{height:9px;background:#0d1014;border-radius:99px;overflow:hidden;border:1px solid var(--line)}
+.bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .3s}
+.bar.power i{background:var(--blue)}.bar.full i{background:var(--green)}
+.nav-row{display:grid;grid-template-columns:1fr 3fr;gap:10px}
+.upnext .item{display:flex;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line)}
+.upnext .item:last-child{border:0}
+.upnext .t{font-family:Consolas,monospace;color:var(--muted);min-width:44px}
+.progress{height:6px;background:#0d1014;border-radius:99px;overflow:hidden;margin-bottom:10px}
+.progress i{display:block;height:100%;background:var(--gold);width:0;transition:width .3s}
+.steplist{list-style:none;margin:0;padding:0;max-height:52vh;overflow:auto}
+.steplist li{display:flex;gap:8px;padding:6px 8px;border-radius:7px;cursor:pointer;align-items:flex-start}
+.steplist li:hover{background:var(--panel2)}
+.steplist li .n{color:var(--muted);min-width:22px;text-align:right;font-size:12px;padding-top:1px}
+.steplist li .t{font-family:Consolas,monospace;color:var(--muted);min-width:40px;font-size:12px;padding-top:1px}
+.steplist li.done{opacity:.45;text-decoration:line-through}
+.steplist li.cur{background:#2a2414;outline:1px solid #6b5524}
+.log{font:12px/1.5 Consolas,monospace;max-height:180px;overflow:auto;color:var(--muted)}
+.log div b{color:var(--text);font-weight:500}
+body.compact header,body.compact .coach-side,body.compact .upnext-card{display:none}
+body.compact main{padding:8px}body.compact .coach-grid{grid-template-columns:1fr}
+body.compact .current .action{font-size:26px}
+/* builds */
+.lib-tools{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
+.lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.bcard h4{margin:0 0 4px;font-size:16px}.bcard p{margin:8px 0;color:#c9c3b5;font-size:13px}
+.bcard .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.fac{color:var(--gold);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+/* editor */
+.ed-meta{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:10px;margin-bottom:10px}
+.ed-meta label,.field label{display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:3px}
+.ed-meta input,.ed-meta select{width:100%}
+table.steps{width:100%;border-collapse:collapse;margin-top:10px}
+table.steps th{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
+table.steps td{padding:4px;border-bottom:1px solid #20262e;vertical-align:top}
+table.steps input,table.steps select{width:100%;padding:5px 7px}
+table.steps td.num{color:var(--muted);text-align:right;padding-top:10px;width:28px}
+table.steps .w-time{width:70px}table.steps .w-cost{width:72px}table.steps .w-sel{width:112px}
+table.steps .acts{white-space:nowrap;width:1%}
+/* calibration */
+.cal-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);gap:14px}
+#calCanvas{width:100%;background:#000;border-radius:8px;border:1px solid var(--line);cursor:crosshair;display:block}
+.field-pick{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.field-pick button.sel{outline:2px solid var(--gold)}
+.pv{display:grid;grid-template-columns:110px 1fr;gap:8px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line)}
+.pv canvas{max-width:100%;height:34px;background:#fff;border-radius:4px;image-rendering:pixelated}
+.pv .rd{font:600 15px Consolas,monospace}
+.setgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px}
+.setgrid .field input[type=number],.setgrid .field select{width:100%}
+.help{max-width:900px}.help h2{color:var(--gold)}.help li{margin:4px 0}
+.help code{background:#0f1216;padding:1px 6px;border-radius:4px;border:1px solid var(--line)}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#22282f;border:1px solid var(--gold);padding:10px 16px;border-radius:9px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:20}
+#toast.show{opacity:1}
+video#capVideo{display:none}
+@media (max-width:950px){.coach-grid,.cal-grid{grid-template-columns:1fr}.res-row{grid-template-columns:repeat(2,1fr)}.ed-meta{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Dawn of War · Build Coach<small>Reads your screen like a stream viewer — never touches game files</small></div>
+  <nav>
+    <button data-tab="coach" class="active">⚔ Coach</button>
+    <button data-tab="builds">📜 Build Library</button>
+    <button data-tab="editor">✎ Build Editor</button>
+    <button data-tab="capture">🎥 Live Screen Setup</button>
+    <button data-tab="help">? Help</button>
+  </nav>
+  <span id="capPill" class="badge">Screen capture off</span>
+</header>
+
+<main>
+<!-- ================= COACH ================= -->
+<section class="tab active" id="tab-coach">
+  <div class="card coach-top">
+    <select id="buildSelect" title="Choose build order"></select>
+    <div class="clock" id="clock">0:00</div>
+    <button class="btn primary" id="btnStart">▶ Start</button>
+    <button class="btn" id="btnReset">⟲ Reset</button>
+    <span id="modeBadge" class="badge">Timer only</span>
+    <label class="toggle"><input type="checkbox" id="optVoice"> 🔊 Voice</label>
+    <button class="btn ghost" id="btnCompact" title="Minimal view for a small window on a second monitor">⇲ Compact</button>
+  </div>
+  <div class="coach-grid">
+    <div class="coach-main">
+      <div class="res-row">
+        <div class="res req"><span class="lbl">Requisition</span><span class="val" id="v-req">—</span></div>
+        <div class="res power"><span class="lbl">Power</span><span class="val" id="v-power">—</span></div>
+        <div class="res"><span class="lbl">Squad cap</span><span class="val" id="v-squad">—</span></div>
+        <div class="res"><span class="lbl">Vehicle cap</span><span class="val" id="v-vehicle">—</span></div>
+      </div>
+      <div class="card current" id="currentCard"></div>
+      <div class="nav-row">
+        <button class="btn big" id="btnPrev">◀ Back</button>
+        <button class="btn primary big" id="btnNext">Done — next step ▶ <span class="muted" style="color:#4a3a10;font-weight:500">(Space)</span></button>
+      </div>
+      <div class="card upnext-card"><h3>Coming up</h3><div class="upnext" id="upNext"></div></div>
+    </div>
+    <aside class="coach-side">
+      <div class="card"><h3>Build order <span id="progressTxt" class="muted"></span></h3><div class="progress"><i id="progressBar"></i></div><ol class="steplist" id="stepList"></ol></div>
+      <div class="card"><h3>Event log</h3><div class="log" id="log"></div></div>
+    </aside>
+  </div>
+</section>
+
+<!-- ================= LIBRARY ================= -->
+<section class="tab" id="tab-builds">
+  <div class="lib-tools">
+    <h2 style="margin:0">Build Library</h2>
+    <select id="libFaction"><option value="">All factions</option></select>
+    <input id="libSearch" placeholder="Search builds…" style="min-width:220px">
+    <span class="grow"></span>
+    <button class="btn primary" id="libNew">＋ New build</button>
+    <button class="btn" id="libImport">⇪ Import</button>
+    <button class="btn" id="libExportAll">⇩ Export all my builds</button>
+    <input type="file" id="importFile" accept=".json,application/json,.txt" hidden>
+  </div>
+  <div class="lib-grid" id="libGrid"></div>
+</section>
+
+<!-- ================= EDITOR ================= -->
+<section class="tab" id="tab-editor">
+  <div class="card" id="editor"></div>
+</section>
+
+<!-- ================= CAPTURE ================= -->
+<section class="tab" id="tab-capture">
+  <div class="cal-grid">
+    <div class="card">
+      <h3>1 · Share your game window &nbsp; 2 · Draw a box around each number</h3>
+      <div class="row">
+        <button class="btn primary" id="btnCap">🎥 Start screen capture</button>
+        <button class="btn" id="btnCapStop" disabled>■ Stop</button>
+        <label class="toggle"><input type="checkbox" id="calFreeze"> Freeze preview (easier drawing)</label>
+        <span class="muted" id="ocrStatus"></span>
+      </div>
+      <div class="field-pick" id="fieldPick"></div>
+      <canvas id="calCanvas" width="1280" height="720"></canvas>
+      <p class="muted" style="margin:8px 0 0">Pick a field above, then click-and-drag a tight box around <b>only the digits</b> (e.g. the requisition number at the top of the screen). Boxes are saved automatically and scale with resolution.</p>
+    </div>
+    <div class="coach-side">
+      <div class="card">
+        <h3>What the reader sees</h3>
+        <div id="pvList"></div>
+        <p class="muted" style="font-size:12px;margin:8px 0 0">The preview should show black digits on white. If it's inverted or noisy, adjust the settings below.</p>
+      </div>
+      <div class="card">
+        <h3>Reader settings</h3>
+        <div class="setgrid">
+          <div class="field"><label>Text colour on screen</label><select id="sInvert"><option value="1">Light text on dark (normal)</option><option value="0">Dark text on light</option></select></div>
+          <div class="field"><label>Contrast threshold</label><select id="sThresh"><option value="auto">Auto</option></select></div>
+          <div class="field"><label>Upscale</label><select id="sScale"><option>2</option><option>3</option><option>4</option></select></div>
+          <div class="field"><label>Read every (ms)</label><input type="number" id="sInterval" min="200" step="100"></div>
+          <div class="field"><label>Spend detected at drop of</label><input type="number" id="sSpend" min="5" step="5"></div>
+          <div class="field"><label>Timer lead (sec)</label><input type="number" id="sLead" min="0" step="1"></div>
+        </div>
+        <div style="display:grid;gap:6px;margin-top:12px">
+          <label class="toggle"><input type="checkbox" id="sAutoStart"> Auto-start the timer when Requisition first appears</label>
+          <label class="toggle"><input type="checkbox" id="sAfford"> Say "ready" when you can afford the current step</label>
+          <label class="toggle"><input type="checkbox" id="sTimerAdv"> Without live reading, advance "auto" steps by their time</label>
+          <label class="toggle"><input type="checkbox" id="sChime"> Chime on new step</label>
+        </div>
+      </div>
+    </div>
+  </div>
+  <video id="capVideo" muted playsinline></video>
+</section>
+
+<!-- ================= HELP ================= -->
+<section class="tab" id="tab-help">
+  <div class="card help">
+    <h2>How it works</h2>
+    <ol>
+      <li><b>Pick a build</b> on the Coach tab (or make your own in the Build Editor).</li>
+      <li><b>Live mode (optional):</b> on <i>Live Screen Setup</i>, click <i>Start screen capture</i> and choose your Dawn of War window or monitor. Draw boxes around Requisition, Power and your caps. The coach then reads those numbers a couple of times a second.</li>
+      <li><b>Play.</b> The timer starts on its own when your resources show up (or press Start). Each time your Requisition/Power drops — meaning you bought something — the coach moves to the next step and <b>tells you out loud</b> what to build next.</li>
+      <li>Steps that don't cost anything ("capture a point") move on by time. You can always click <b>Done</b> / press <code>Space</code>, go back with <code>←</code>, or click any step in the list.</li>
+    </ol>
+    <h2>Anti-cheat safety</h2>
+    <ul>
+      <li>This page only receives a <b>video of your screen</b> through the browser's built-in screen-share — the same thing Discord, OBS or Twitch streaming does.</li>
+      <li>It never reads game memory, never opens or changes game files, never injects anything and never sends keys or clicks to the game. It also draws nothing on top of the game.</li>
+      <li>Everything runs locally in your browser. Your screen is not uploaded anywhere. (The text-recognition engine is downloaded once from a public CDN.)</li>
+    </ul>
+    <h2>Tips</h2>
+    <ul>
+      <li>Run the game in <b>Windowed</b> or <b>Borderless/Fullscreen-windowed</b> mode. Exclusive fullscreen often shows a black screen to any capture tool.</li>
+      <li>Best with two monitors: game on one, this page on the other. With <b>Voice</b> on you can play on one screen and just listen.</li>
+      <li>Keyboard shortcuts only work while this page has focus: <code>Space</code>/<code>→</code> next, <code>←</code> back, <code>S</code> start/pause, <code>R</code> reset.</li>
+      <li>Reinforcing a squad also spends Requisition, so it can count as "you did the step". When you go off-script, click the right step in the list to get back on track.</li>
+      <li>If you enter the <b>cost</b> of each step in the editor, the coach shows "can afford" bars and only counts a spend that roughly matches the step's cost. It can also spot two quick buys at once.</li>
+      <li>The included builds are <b>starting templates</b>. Unit names and timings change between patches and expansions (Dark Crusade, Soulstorm, Definitive Edition), so copy one and adjust it to your own play.</li>
+    </ul>
+    <h2>Adding builds</h2>
+    <ul>
+      <li><b>Build Editor:</b> add steps one by one, or paste many lines at once in the format <code>1:20 | Build Chapel-Barracks | Servitor #1 | 175 | 0</code> (time | action | note | req | power).</li>
+      <li><b>Sharing:</b> "Copy share code" gives you a text code you can send to a friend. They paste it into <i>Import</i>. You can also export or import <code>.json</code> files.</li>
+      <li>Your builds are saved in this browser (localStorage). Export a backup now and then.</li>
+    </ul>
+  </div>
+</section>
+</main>
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" async></script>
+<script>
+"use strict";
+/* ============ helpers ============ */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = sec => { if (sec == null || sec === '' || isNaN(sec)) return ''; sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
+const parseTime = s => { s = String(s ?? '').trim(); if (!s) return null; if (s.includes(':')) { const [m, x] = s.split(':'); const v = (+m) * 60 + (+x || 0); return isNaN(v) ? null : v; } const v = +s; return isNaN(v) ? null : v; };
+const numOrNull = v => { if (v === '' || v == null) return null; const n = +v; return isNaN(n) ? null : n; };
+const uid = () => Math.random().toString(36).slice(2, 10);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200); }
+function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: 'application/json'})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+const toB64 = s => btoa(unescape(encodeURIComponent(s)));
+const fromB64 = s => decodeURIComponent(escape(atob(s)));
+
+const FACTIONS = ['Space Marines','Chaos Space Marines','Orks','Eldar','Imperial Guard','Tau Empire','Necrons','Dark Eldar','Sisters of Battle','Any / Other'];
+const CATS = {unit:'⚔ Unit', building:'🏛 Building', research:'⚙ Research', action:'➤ Action', economy:'◆ Economy'};
+const ADV = {auto:'Auto (on spend)', time:'At its time', manual:'Manual only'};
+const FIELDS = [
+  {key:'req', label:'Requisition', type:'num', color:'#f0d070'},
+  {key:'power', label:'Power', type:'num', color:'#7fc4ff'},
+  {key:'squad', label:'Squad cap', type:'cap', color:'#9be39b'},
+  {key:'vehicle', label:'Vehicle cap', type:'cap', color:'#e39bd8'},
+];
+
+/* ============ preset builds (editable copies) ============ */
+const S = (t, text, detail = '', o = {}) => ({time: parseTime(t), text, detail, req: o.req ?? null, power: o.power ?? null, advance: o.adv || 'auto', cat: o.cat || 'unit'});
+const ACT = (t, text, detail) => S(t, text, detail, {adv: 'time', cat: 'action'});
+const BLD = (t, text, detail, o = {}) => S(t, text, detail, {cat: 'building', ...o});
+const RES = (t, text, detail, o = {}) => S(t, text, detail, {cat: 'research', ...o});
+const PRESETS = [
+  {id:'p-sm-std', preset:true, name:'Scout Opener → Tactical Push', faction:'Space Marines', matchup:'1v1 · Any', author:'Template',
+   notes:'Standard map-control opener: fast scouts grab points while the Servitor gets the Chapel-Barracks up. Adjust timings to your map.',
+   steps:[
+    S('0:00','Queue a Servitor at HQ','A second builder speeds up the whole opening.',{cat:'economy'}),
+    S('0:00','Queue a Scout Squad at HQ','Scouts are your fastest point-cappers.'),
+    BLD('0:05','Servitor: build Chapel-Barracks','Place it towards your expansion side.'),
+    ACT('0:15','Scouts: capture the nearest Strategic Point','Then go straight to the next closest point.'),
+    S('0:30','Queue a second Scout Squad','On big maps, a third Servitor instead.'),
+    S('0:50','Queue Tactical Marine Squad (Chapel-Barracks)'),
+    BLD('1:05','Build a Listening Post on your first point','It protects the point and raises Requisition income.',{cat:'economy'}),
+    BLD('1:25','Build a Plasma Generator','Power for upgrades and tech.',{cat:'economy'}),
+    S('1:40','Queue Force Commander at HQ'),
+    S('2:00','Queue second Tactical Marine Squad'),
+    BLD('2:20','Listening Posts on the remaining points','',{cat:'economy'}),
+    BLD('2:40','Build an Armoury','Unlocks research and the path to the next tier.'),
+    RES('3:00','Give the Tactical squads heavy weapons','Pick based on what the enemy is fielding.'),
+    BLD('3:20','Build a second Plasma Generator','',{cat:'economy'}),
+    RES('3:45','Start the next Tier upgrade','',{adv:'manual'}),
+   ]},
+  {id:'p-csm-std', preset:true, name:'Cultist Cap → Marine Core', faction:'Chaos Space Marines', matchup:'1v1 · Any', author:'Template',
+   notes:'Cheap Cultists grab the map early, then Chaos Space Marines hold it.',
+   steps:[
+    S('0:00','Queue a Heretic at HQ','',{cat:'economy'}),
+    BLD('0:05','Heretic: build Sacrificial Circle',''),
+    S('0:25','Queue Cultist Squad','Send it straight to the strategic points.'),
+    ACT('0:40','Cultists: capture points','Take the furthest safe points first.'),
+    S('0:55','Queue a second Cultist Squad'),
+    S('1:15','Queue Chaos Space Marine Squad'),
+    BLD('1:30','Listening Post on the first point','',{cat:'economy'}),
+    BLD('1:45','Build a Power Generator','',{cat:'economy'}),
+    S('2:00','Queue Chaos Lord at HQ'),
+    S('2:20','Queue second Chaos Space Marine Squad'),
+    BLD('2:40','Listening Posts on the remaining points','',{cat:'economy'}),
+    BLD('3:00','Build the tech building (Armoury)','',{adv:'manual'}),
+   ]},
+  {id:'p-ork-std', preset:true, name:'Slugga Rush', faction:'Orks', matchup:'1v1 · Aggressive', author:'Template',
+   notes:'Mass Slugga Boyz early. Keep building Waaagh! Banners so you never get stuck at the pop cap.',
+   steps:[
+    S('0:00','Queue a Gretchin builder at HQ','',{cat:'economy'}),
+    BLD('0:05','Build an Ork Boy Hut',''),
+    BLD('0:20','Second builder: Waaagh! Banner','Banners raise your pop cap. Never get pop-capped.',{cat:'economy'}),
+    S('0:40','Queue Slugga Boyz'),
+    ACT('0:55','Slugga Boyz: capture points towards the enemy',''),
+    S('1:05','Queue second Slugga Boyz'),
+    BLD('1:20','Another Waaagh! Banner','',{cat:'economy'}),
+    S('1:35','Queue Big Mek / Warboss at HQ'),
+    BLD('1:50','Build a Power Generator','',{cat:'economy'}),
+    S('2:05','Queue third Slugga Boyz'),
+    BLD('2:20','Listening Posts on safe points','',{cat:'economy'}),
+    ACT('2:40','Attack together — focus the enemy\'s ranged squads',''),
+   ]},
+  {id:'p-eldar-std', preset:true, name:'Guardian Opener → Banshee Harass', faction:'Eldar', matchup:'1v1 · Any', author:'Template',
+   notes:'Use Eldar speed to take points fast and harass builders.',
+   steps:[
+    S('0:00','Queue a Bonesinger at HQ','',{cat:'economy'}),
+    BLD('0:05','Bonesinger: build Aspect Portal',''),
+    S('0:15','Queue Guardian Squad at HQ'),
+    ACT('0:30','Guardians: capture nearby points',''),
+    BLD('0:50','Build a Webway Gate','For pop cap and to reinforce near the front.',{cat:'economy'}),
+    S('1:05','Queue Ranger Squad','Rangers spot for you and slow down enemy cappers.'),
+    S('1:25','Queue Howling Banshees (Aspect Portal)'),
+    ACT('1:40','Banshees: hunt enemy builders and cappers',''),
+    BLD('1:55','Build a Power Generator','',{cat:'economy'}),
+    S('2:15','Queue Farseer'),
+    BLD('2:35','Listening Posts on the remaining points','',{cat:'economy'}),
+   ]},
+  {id:'p-ig-std', preset:true, name:'Guardsmen Blob → Heavy Weapons', faction:'Imperial Guard', matchup:'1v1 · Defensive', author:'Template',
+   notes:'Mass Guardsmen hold the line while you tech.',
+   steps:[
+    S('0:00','Queue a Tech-Priest Enginseer at HQ','',{cat:'economy'}),
+    BLD('0:05','Build Infantry Command',''),
+    S('0:25','Queue Guardsmen Squad'),
+    ACT('0:40','Guardsmen: capture points',''),
+    S('0:55','Queue second Guardsmen Squad'),
+    BLD('1:10','Listening Post on the first point','',{cat:'economy'}),
+    S('1:25','Attach a Commissar / Priest to a squad',''),
+    BLD('1:40','Build a Power Generator','',{cat:'economy'}),
+    S('2:00','Queue a Heavy Weapons Team'),
+    BLD('2:20','Listening Posts on the remaining points','',{cat:'economy'}),
+    RES('2:45','Start the next Tier / tech','',{adv:'manual'}),
+   ]},
+  {id:'p-tau-std', preset:true, name:'Kroot Cap → Fire Warrior Line', faction:'Tau Empire', matchup:'1v1 · Any', author:'Template',
+   notes:'Kroot cap and fight up close. Fire Warriors form the ranged backline.',
+   steps:[
+    S('0:00','Queue a builder at HQ','',{cat:'economy'}),
+    BLD('0:05','Build Barracks',''),
+    S('0:25','Queue Kroot Carnivore Squad'),
+    ACT('0:40','Kroot: capture points',''),
+    S('0:55','Queue Fire Warrior Squad'),
+    BLD('1:10','Listening Post on the first point','',{cat:'economy'}),
+    BLD('1:30','Build a Power Generator','',{cat:'economy'}),
+    S('1:50','Queue second Fire Warrior Squad'),
+    BLD('2:10','Listening Posts on the remaining points','',{cat:'economy'}),
+    RES('2:30','Pick your caste path / tech up','',{adv:'manual'}),
+   ]},
+  {id:'p-generic', preset:true, name:'Blank Template (copy me)', faction:'Any / Other', matchup:'Any', author:'Template',
+   notes:'A bare skeleton. Copy it and fill in your own build.',
+   steps:[
+    S('0:00','Queue a builder','',{cat:'economy'}),
+    BLD('0:05','Build your infantry building',''),
+    S('0:20','Queue your first capping squad'),
+    ACT('0:35','Capture strategic points',''),
+    BLD('1:00','Listening Post on the first point','',{cat:'economy'}),
+    BLD('1:20','Power Generator','',{cat:'economy'}),
+   ]},
+];
+
+/* ============ storage ============ */
+const LS = {builds:'dowbo.builds.v1', settings:'dowbo.settings.v1', active:'dowbo.active.v1'};
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn('Could not save', e); if (!store.warned) { store.warned = true; setTimeout(() => toast('⚠ This browser blocked saving. Export your builds to keep them.'), 0); } } };
+const DEFAULTS = {regions:{}, invert:true, threshold:'auto', scale:3, interval:600, spendThreshold:30, lead:3, autoStart:true, voice:true, afford:true, timerAutoAdvance:true, chime:true};
+let customBuilds = load(LS.builds, []);
+let settings = Object.assign(structuredClone(DEFAULTS), load(LS.settings, {}));
+const saveSettings = () => store(LS.settings, settings);
+const saveBuilds = () => store(LS.builds, customBuilds);
+const allBuilds = () => [...PRESETS, ...customBuilds];
+const getBuild = id => allBuilds().find(b => b.id === id);
+
+/* ============ tabs ============ */
+function showTab(name) {
+  $$('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  $$('section.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + name));
+  if (name === 'builds') renderLibrary();
+  if (name === 'editor' && !draft) newBuild(true);
+  if (name === 'capture') renderCapture();
+}
+$$('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+/* ============ COACH ============ */
+const coach = {buildId: load(LS.active, PRESETS[0].id), idx: 0, running: false, startedAt: 0, acc: 0, affordSaid: false, lastAdv: {t: 0, res: []}};
+if (!getBuild(coach.buildId)) coach.buildId = PRESETS[0].id;
+const curBuild = () => getBuild(coach.buildId);
+const elapsed = () => coach.acc + (coach.running ? (performance.now() - coach.startedAt) / 1000 : 0);
+const liveActive = () => ocr.running && !!settings.regions.req;
+
+function renderBuildSelect() {
+  const sel = $('#buildSelect');
+  const groups = {};
+  allBuilds().forEach(b => (groups[b.faction] ||= []).push(b));
+  sel.innerHTML = FACTIONS.filter(f => groups[f]).concat(Object.keys(groups).filter(f => !FACTIONS.includes(f)))
+    .map(f => `<optgroup label="${esc(f)}">${groups[f].map(b => `<option value="${esc(b.id)}">${esc(b.name)}${b.preset ? '' : ' ★'}</option>`).join('')}</optgroup>`).join('');
+  sel.value = coach.buildId;
+}
+$('#buildSelect').onchange = e => selectBuild(e.target.value);
+function selectBuild(id) {
+  coach.buildId = id; store(LS.active, id); resetCoach(true); renderBuildSelect(); renderCoach();
+  log(`Loaded build <b>${esc(curBuild()?.name)}</b>`);
+}
+
+function renderCoach() {
+  const b = curBuild(); if (!b) return;
+  const steps = b.steps, i = coach.idx, s = steps[i];
+  const cc = $('#currentCard');
+  if (!s) {
+    cc.innerHTML = `<div class="stepno">Build complete</div><div class="action">✔ Build order finished</div><div class="detail">You're on your own now. Scout, adapt and keep your production going.</div>`;
+  } else {
+    cc.innerHTML = `
+      <div class="stepno">Step ${i + 1} / ${steps.length} · ${esc(CATS[s.cat] || '')}</div>
+      <div class="action">${esc(s.text)}</div>
+      ${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}
+      <div class="meta">
+        ${s.time != null ? `<span class="chip">⏱ ${fmt(s.time)}</span>` : ''}
+        ${s.req ? `<span class="chip req">${s.req} req</span>` : ''}
+        ${s.power ? `<span class="chip power">${s.power} power</span>` : ''}
+        <span class="chip">${esc(ADV[s.advance] || '')}</span>
+      </div>
+      <div class="timing" id="timing"></div>
+      <div class="afford" id="afford"></div>`;
+  }
+  $('#upNext').innerHTML = steps.slice(i + 1, i + 5).map(n =>
+    `<div class="item"><span class="t">${fmt(n.time)}</span><span>${esc(n.text)}${n.detail ? `<div class="muted" style="font-size:12px">${esc(n.detail)}</div>` : ''}</span></div>`
+  ).join('') || '<div class="muted">Nothing left — finish strong.</div>';
+  $('#stepList').innerHTML = steps.map((n, k) =>
+    `<li data-i="${k}" class="${k < i ? 'done' : k === i ? 'cur' : ''}"><span class="n">${k + 1}</span><span class="t">${fmt(n.time)}</span><span>${esc(n.text)}</span></li>`
+  ).join('');
+  const cur = $('#stepList li.cur'); if (cur) cur.scrollIntoView({block: 'nearest'});
+  $('#progressTxt').textContent = `${Math.min(i, steps.length)} / ${steps.length}`;
+  $('#progressBar').style.width = (steps.length ? Math.min(i, steps.length) / steps.length * 100 : 0) + '%';
+  $('#btnPrev').disabled = i === 0;
+  $('#btnNext').disabled = i >= steps.length;
+  updateLiveBits();
+}
+$('#stepList').onclick = e => { const li = e.target.closest('li'); if (li) goTo(+li.dataset.i, 'jumped manually'); };
+
+function goTo(i, reason) {
+  const b = curBuild(); if (!b) return;
+  i = Math.max(0, Math.min(b.steps.length, i));
+  if (i === coach.idx) return;
+  coach.idx = i; coach.affordSaid = false;
+  renderCoach();
+  const s = b.steps[i];
+  log(s ? `→ Step ${i + 1}: <b>${esc(s.text)}</b> <span>(${esc(reason)})</span>` : `✔ Build finished (${esc(reason)})`);
+  announce(s ? s.text : 'Build order complete');
+}
+const next = reason => goTo(coach.idx + 1, reason || 'marked done');
+const prev = () => goTo(coach.idx - 1, 'went back');
+
+function startCoach() {
+  if (coach.running) return;
+  coach.running = true; coach.startedAt = performance.now();
+  $('#btnStart').textContent = '❚❚ Pause';
+  log('Timer started');
+  const s = curBuild()?.steps[coach.idx];
+  if (s && elapsed() < 1) announce(s.text);
+}
+function pauseCoach() { if (!coach.running) return; coach.acc = elapsed(); coach.running = false; $('#btnStart').textContent = '▶ Resume'; log('Timer paused'); }
+function resetCoach(silent) {
+  coach.running = false; coach.acc = 0; coach.idx = 0; coach.affordSaid = false; ocr.autoStarted = false;
+  $('#btnStart').textContent = '▶ Start'; renderCoach(); if (!silent) log('Reset');
+}
+$('#btnStart').onclick = () => coach.running ? pauseCoach() : startCoach();
+$('#btnReset').onclick = () => resetCoach();
+$('#btnNext').onclick = () => next();
+$('#btnPrev').onclick = prev;
+$('#btnCompact').onclick = () => document.body.classList.toggle('compact');
+$('#optVoice').checked = settings.voice;
+$('#optVoice').onchange = e => { settings.voice = e.target.checked; saveSettings(); if (!settings.voice) speechSynthesis.cancel(); };
+
+document.addEventListener('keydown', e => {
+  if (!$('#tab-coach').classList.contains('active') || e.target.matches('input,textarea,select')) return;
+  if (e.code === 'Space' || e.code === 'ArrowRight') { e.preventDefault(); next(); }
+  else if (e.code === 'ArrowLeft') { e.preventDefault(); prev(); }
+  else if (e.code === 'KeyS') coach.running ? pauseCoach() : startCoach();
+  else if (e.code === 'KeyR') resetCoach();
+  else if (e.code === 'Escape') document.body.classList.remove('compact');
+});
+
+/* voice + chime */
+let audioCtx;
+function chime() {
+  if (!settings.chime) return;
+  try {
+    audioCtx ||= new AudioContext();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(660, audioCtx.currentTime); o.frequency.setValueAtTime(990, audioCtx.currentTime + .09);
+    g.gain.setValueAtTime(.0001, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(.18, audioCtx.currentTime + .02); g.gain.exponentialRampToValueAtTime(.0001, audioCtx.currentTime + .28);
+    o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + .3);
+  } catch {}
+}
+function say(text) {
+  if (!settings.voice || !('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text.replace(/[→➤]/g, '')); u.rate = 1.05; speechSynthesis.speak(u);
+}
+function announce(text) { chime(); say(text); }
+
+let logCount = 0;
+function log(html) {
+  const d = document.createElement('div');
+  d.innerHTML = `<span>${fmt(elapsed())}</span> ${html}`;
+  const L = $('#log'); L.prepend(d); if (++logCount > 120) L.lastChild.remove();
+}
+
+/* main tick */
+function tick() {
+  const e = elapsed();
+  $('#clock').textContent = fmt(e);
+  const b = curBuild(), s = b?.steps[coach.idx], n = b?.steps[coach.idx + 1];
+  if (coach.running && s) {
+    const timeAdv = s.advance === 'time' || (s.advance === 'auto' && !liveActive() && settings.timerAutoAdvance);
+    if (timeAdv && n && n.time != null && e >= n.time - settings.lead) next('time reached');
+  }
+  updateLiveBits();
+}
+function updateLiveBits() {
+  const b = curBuild(), s = b?.steps[coach.idx], e = elapsed();
+  const tEl = $('#timing');
+  if (tEl && s) {
+    if (s.time == null) { tEl.className = 'timing'; tEl.textContent = ''; }
+    else if (!coach.running && e === 0) { tEl.className = 'timing muted'; tEl.textContent = `Target: ${fmt(s.time)}. Press Start, or the timer starts by itself when your resources appear on screen.`; }
+    else {
+      const d = e - s.time;
+      if (d < -1) { tEl.className = 'timing early'; tEl.textContent = `Get ready: do this in ${fmt(-d)}`; }
+      else if (d <= 10) { tEl.className = 'timing ok'; tEl.textContent = '● Do it now: on schedule'; }
+      else { tEl.className = 'timing late'; tEl.textContent = `▲ ${fmt(d)} behind schedule`; }
+    }
+  }
+  const aEl = $('#afford');
+  if (aEl && s) {
+    const parts = []; let all = true, any = false;
+    for (const k of ['req', 'power']) {
+      if (!s[k]) continue; any = true;
+      const have = ocr.value[k];
+      if (have == null) { parts.push(`<div class="muted" style="font-size:12px">${k === 'req' ? 'Requisition' : 'Power'}: need ${s[k]} (not reading live)</div>`); all = false; continue; }
+      const pct = Math.min(1, have / s[k]); if (pct < 1) all = false;
+      parts.push(`<div style="font-size:12px">${k === 'req' ? 'Requisition' : 'Power'} ${have} / ${s[k]}${pct < 1 ? ` · need ${s[k] - have} more` : ' ✓'}</div><div class="bar ${k === 'power' ? 'power' : ''} ${pct >= 1 ? 'full' : ''}"><i style="width:${pct * 100}%"></i></div>`);
+    }
+    aEl.innerHTML = parts.join('');
+    if (any && all && liveActive() && !coach.affordSaid && coach.running) {
+      coach.affordSaid = true;
+      if (settings.afford) { say('Ready: ' + s.text); log(`💰 Can afford <b>${esc(s.text)}</b>`); }
+    }
+  }
+  for (const f of FIELDS) {
+    const v = ocr.value[f.key];
+    $('#v-' + f.key).textContent = v == null ? '—' : (typeof v === 'object' ? `${v.cur}/${v.max}` : v);
+  }
+  const mb = $('#modeBadge');
+  if (liveActive()) { mb.className = 'badge live'; mb.textContent = '● LIVE: reading your screen'; }
+  else if (ocr.running) { mb.className = 'badge warn'; mb.textContent = 'Capturing: mark Requisition in Live Screen Setup'; }
+  else { mb.className = 'badge'; mb.textContent = 'Timer only'; }
+}
+setInterval(tick, 200);
+
+/* spend detection → auto advance */
+function onSpend(drops) {
+  const desc = Object.entries(drops).map(([k, v]) => `${v} ${k}`).join(' + ');
+  const now = performance.now();
+  const keys = Object.keys(drops);
+  // a research/build that costs req AND power can show up as two drops a moment apart, so count it once
+  if (now - coach.lastAdv.t < 1500 && keys.every(k => coach.lastAdv.res.includes(k))) { log(`Spent ${desc} (counted with the last step)`); return; }
+  log(`💸 Spent ${desc}`);
+  if (!coach.running) return;
+  const b = curBuild(); if (!b) return;
+  let j = coach.idx;
+  while (j < b.steps.length && j < coach.idx + 2 && b.steps[j].advance === 'time') j++;   // skip over free "time" steps
+  if (!b.steps[j] || b.steps[j].advance !== 'auto') return;
+  const remaining = {...drops}; let advanced = 0, expectRes = new Set();
+  while (j < b.steps.length && b.steps[j].advance === 'auto') {
+    const st = b.steps[j];
+    const costKeys = ['req', 'power'].filter(k => st[k]);
+    if (costKeys.length) {
+      const fits = costKeys.every(k => (remaining[k] || 0) >= st[k] * (advanced ? 0.6 : 0.5));
+      if (!fits) { if (!advanced) { log('…spend too small for this step (reinforcing?), not advancing'); return; } break; }
+      costKeys.forEach(k => { remaining[k] -= st[k]; expectRes.add(k); });
+      ['req', 'power'].filter(k => !costKeys.includes(k)).forEach(k => expectRes.add(k)); // ignore the other resource ticking down right after
+    } else {
+      if (advanced) break;
+      keys.forEach(k => remaining[k] = 0);
+      ['req', 'power'].forEach(k => expectRes.add(k));
+    }
+    j++; advanced++;
+  }
+  if (advanced) { coach.lastAdv = {t: now, res: [...expectRes]}; goTo(j, `detected ${desc} spent`); }
+}
+
+/* ============ SCREEN READING (OCR) ============ */
+const ocr = {stream: null, worker: null, running: false, hist: {}, value: {}, raw: {}, autoStarted: false, busy: false};
+const video = $('#capVideo');
+
+async function startCapture() {
+  if (!navigator.mediaDevices?.getDisplayMedia) { alert('This browser cannot capture the screen. Use Chrome, Edge or Firefox on a desktop PC.'); return; }
+  try {
+    const stream = await navigator.mediaDevices.getDisplayMedia({video: {frameRate: {ideal: 10, max: 15}}, audio: false});
+    ocr.stream = stream; video.srcObject = stream; await video.play();
+    stream.getVideoTracks()[0].addEventListener('ended', stopCapture);
+    $('#btnCap').disabled = true; $('#btnCapStop').disabled = false;
+    setPill();
+    calLoop();
+    await ensureWorker();
+    ocr.running = true; setPill(); log('🎥 Screen capture started');
+    ocrLoop();
+  } catch (err) {
+    if (err?.name !== 'NotAllowedError') alert('Could not start capture: ' + (err?.message || err));
+    stopCapture();
+  }
+}
+function stopCapture() {
+  ocr.running = false;
+  ocr.stream?.getTracks().forEach(t => t.stop()); ocr.stream = null; video.srcObject = null;
+  ocr.value = {}; ocr.hist = {}; ocr.raw = {};
+  $('#btnCap').disabled = false; $('#btnCapStop').disabled = true; setPill();
+  $('#ocrStatus').textContent = '';
+}
+function setPill() {
+  const p = $('#capPill');
+  if (ocr.running) { p.className = 'badge live'; p.textContent = '● Reading screen'; }
+  else if (ocr.stream) { p.className = 'badge warn'; p.textContent = 'Starting reader…'; }
+  else { p.className = 'badge'; p.textContent = 'Screen capture off'; }
+}
+$('#btnCap').onclick = startCapture;
+$('#btnCapStop').onclick = () => { stopCapture(); log('Screen capture stopped'); };
+
+async function ensureWorker() {
+  if (ocr.worker) return;
+  $('#ocrStatus').textContent = 'Loading text reader…';
+  for (let k = 0; k < 50 && !window.Tesseract; k++) await sleep(200);
+  if (!window.Tesseract) { $('#ocrStatus').textContent = '⚠ Text reader could not load (needs internet the first time).'; throw new Error('Tesseract.js failed to load'); }
+  ocr.worker = await Tesseract.createWorker('eng');
+  await ocr.worker.setParameters({tessedit_char_whitelist: '0123456789/', tessedit_pageseg_mode: '7'});
+  $('#ocrStatus').textContent = 'Text reader ready';
+}
+
+const work = document.createElement('canvas'), wctx = work.getContext('2d', {willReadFrequently: true});
+function cropProcess(r) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return null;
+  const sx = r.x * vw, sy = r.y * vh, sw = Math.max(2, r.w * vw), sh = Math.max(2, r.h * vh);
+  const sc = +settings.scale || 3, pad = 12;
+  const W = Math.round(sw * sc), H = Math.round(sh * sc);
+  work.width = W; work.height = H;
+  wctx.imageSmoothingEnabled = true;
+  wctx.drawImage(video, sx, sy, sw, sh, 0, 0, W, H);
+  const img = wctx.getImageData(0, 0, W, H), d = img.data, lum = new Uint8Array(W * H), histo = new Array(256).fill(0);
+  for (let p = 0, q = 0; p < d.length; p += 4, q++) { const l = (d[p] * .299 + d[p + 1] * .587 + d[p + 2] * .114) | 0; lum[q] = l; histo[l]++; }
+  const th = settings.threshold === 'auto' ? otsu(histo, W * H) : +settings.threshold;
+  for (let q = 0, p = 0; q < lum.length; q++, p += 4) {
+    const isText = settings.invert ? lum[q] > th : lum[q] < th;
+    const v = isText ? 0 : 255; d[p] = d[p + 1] = d[p + 2] = v; d[p + 3] = 255;
+  }
+  const out = document.createElement('canvas'); out.width = W + pad * 2; out.height = H + pad * 2;
+  const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height);
+  wctx.putImageData(img, 0, 0); o.drawImage(work, pad, pad);
+  return out;
+}
+function otsu(h, total) {
+  let sum = 0; for (let i = 0; i < 256; i++) sum += i * h[i];
+  let sB = 0, wB = 0, max = 0, th = 128;
+  for (let t = 0; t < 256; t++) { wB += h[t]; if (!wB) continue; const wF = total - wB; if (!wF) break; sB += t * h[t]; const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) ** 2; if (v > max) { max = v; th = t; } }
+  return th;
+}
+function parseReading(f, text) {
+  const t = (text || '').replace(/[^0-9/]/g, '');
+  if (f.type === 'num') { const digits = t.replace(/\//g, ''); if (!digits || digits.length > 5) return null; return +digits; }
+  const m = t.match(/^(\d{1,3})\/(\d{1,3})$/); if (!m) return null;
+  const cur = +m[1], max = +m[2]; if (cur > max + 5) return null; return {cur, max};
+}
+function accept(f, v) {
+  const h = (ocr.hist[f.key] ||= []);
+  h.push(v); if (h.length > 3) h.shift();
+  if (f.type === 'num') {
+    if (h.length < 2) return h[0];
+    if (h.length === 2) return h[0] === h[1] ? h[1] : ocr.value[f.key] ?? h[1];
+    return [...h].sort((a, b) => a - b)[1];   // median of last 3 → ignores a single misread
+  }
+  const k = JSON.stringify(v);
+  return h.length >= 2 && JSON.stringify(h[h.length - 2]) === k ? v : (ocr.value[f.key] ?? v);
+}
+async function ocrLoop() {
+  while (ocr.running) {
+    const t0 = performance.now(), before = {req: ocr.value.req, power: ocr.value.power};
+    for (const f of FIELDS) {
+      const r = settings.regions[f.key];
+      if (!r || !ocr.running) continue;
+      const c = cropProcess(r); if (!c) continue;
+      const pv = $('#pv-' + f.key);
+      if (pv && $('#tab-capture').classList.contains('active')) { pv.width = c.width; pv.height = c.height; pv.getContext('2d').drawImage(c, 0, 0); }
+      let text = '';
+      try { text = (await ocr.worker.recognize(c)).data.text; } catch (e) { console.warn(e); continue; }
+      const v = parseReading(f, text);
+      ocr.raw[f.key] = text.trim();
+      const rd = $('#rd-' + f.key); if (rd) rd.textContent = v == null ? `✗ "${text.trim()}"` : (typeof v === 'object' ? `${v.cur}/${v.max}` : v);
+      if (v == null) continue;
+      ocr.value[f.key] = accept(f, v);
+    }
+    // auto-start timer when the game's resource bar shows up
+    if (settings.autoStart && !coach.running && !ocr.autoStarted && coach.acc === 0 && ocr.value.req != null) {
+      ocr.autoStarted = true; startCoach(); log('Resources spotted: timer started automatically');
+    }
+    const drops = {};
+    for (const k of ['req', 'power']) {
+      const a = before[k], b = ocr.value[k];
+      if (a != null && b != null && a - b >= settings.spendThreshold && a - b < 5000) drops[k] = a - b;
+    }
+    if (Object.keys(drops).length) onSpend(drops);
+    await sleep(Math.max(60, settings.interval - (performance.now() - t0)));
+  }
+}
+
+/* calibration canvas */
+let selField = 'req', drag = null;
+const cal = $('#calCanvas'), cctx = cal.getContext('2d');
+function renderCapture() {
+  $('#fieldPick').innerHTML = FIELDS.map(f => `<button class="btn sm ${f.key === selField ? 'sel' : ''}" data-f="${f.key}" style="border-color:${f.color}">${settings.regions[f.key] ? '✓' : '○'} ${esc(f.label)}</button>`).join('') +
+    `<button class="btn sm danger" id="clearRegion">Clear selected box</button>`;
+  $('#pvList').innerHTML = FIELDS.map(f => `<div class="pv"><div><div style="color:${f.color};font-weight:600">${esc(f.label)}</div><div class="rd" id="rd-${f.key}">${settings.regions[f.key] ? '…' : '<span class="muted" style="font-size:12px">no box</span>'}</div></div><canvas id="pv-${f.key}" width="10" height="10"></canvas></div>`).join('');
+  $('#sInvert').value = settings.invert ? '1' : '0';
+  $('#sThresh').innerHTML = '<option value="auto">Auto</option>' + [60, 80, 100, 120, 140, 160, 180, 200].map(v => `<option>${v}</option>`).join('');
+  $('#sThresh').value = String(settings.threshold);
+  $('#sScale').value = String(settings.scale);
+  $('#sInterval').value = settings.interval; $('#sSpend').value = settings.spendThreshold; $('#sLead').value = settings.lead;
+  $('#sAutoStart').checked = settings.autoStart; $('#sAfford').checked = settings.afford; $('#sTimerAdv').checked = settings.timerAutoAdvance; $('#sChime').checked = settings.chime;
+  drawCal();
+}
+$('#fieldPick').onclick = e => {
+  if (e.target.id === 'clearRegion') { delete settings.regions[selField]; delete ocr.value[selField]; saveSettings(); renderCapture(); return; }
+  const b = e.target.closest('[data-f]'); if (b) { selField = b.dataset.f; renderCapture(); }
+};
+const bindSet = (id, key, conv) => $(id).onchange = e => { settings[key] = conv(e.target.type === 'checkbox' ? e.target.checked : e.target.value); saveSettings(); };
+bindSet('#sInvert', 'invert', v => v === '1'); bindSet('#sThresh', 'threshold', v => v === 'auto' ? 'auto' : +v); bindSet('#sScale', 'scale', Number);
+bindSet('#sInterval', 'interval', v => Math.max(200, +v || 600)); bindSet('#sSpend', 'spendThreshold', v => Math.max(5, +v || 30)); bindSet('#sLead', 'lead', v => Math.max(0, +v || 0));
+bindSet('#sAutoStart', 'autoStart', Boolean); bindSet('#sAfford', 'afford', Boolean); bindSet('#sTimerAdv', 'timerAutoAdvance', Boolean); bindSet('#sChime', 'chime', Boolean);
+
+function drawCal() {
+  if (video.videoWidth && !$('#calFreeze').checked) {
+    if (cal.width !== video.videoWidth) { cal.width = video.videoWidth; cal.height = video.videoHeight; }
+    cctx.drawImage(video, 0, 0);
+  } else if (!video.videoWidth) {
+    cctx.fillStyle = '#0b0d10'; cctx.fillRect(0, 0, cal.width, cal.height);
+    cctx.fillStyle = '#9a978f'; cctx.font = '28px Segoe UI'; cctx.textAlign = 'center';
+    cctx.fillText('Click "Start screen capture" and choose your Dawn of War window', cal.width / 2, cal.height / 2);
+    cctx.textAlign = 'left';
+  } else if (drawCal.frozen) cctx.putImageData(drawCal.frozen, 0, 0);
+  if (video.videoWidth && !$('#calFreeze').checked) drawCal.frozen = null;
+  if ($('#calFreeze').checked && !drawCal.frozen && video.videoWidth) drawCal.frozen = cctx.getImageData(0, 0, cal.width, cal.height);
+  const lw = Math.max(2, cal.width / 500);
+  for (const f of FIELDS) {
+    const r = drag && drag.key === f.key ? drag.rect : settings.regions[f.key];
+    if (!r) continue;
+    cctx.strokeStyle = f.color; cctx.lineWidth = lw * (f.key === selField ? 1.6 : 1);
+    cctx.strokeRect(r.x * cal.width, r.y * cal.height, r.w * cal.width, r.h * cal.height);
+    cctx.fillStyle = f.color; cctx.font = `bold ${Math.round(lw * 8)}px Segoe UI`;
+    cctx.fillText(f.label, r.x * cal.width, Math.max(lw * 8, r.y * cal.height - lw * 2));
+  }
+}
+async function calLoop() {
+  while (ocr.stream) {
+    if ($('#tab-capture').classList.contains('active')) drawCal();
+    await sleep(150);
+  }
+  drawCal();
+}
+function calPos(e) { const b = cal.getBoundingClientRect(); return {x: Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), y: Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))}; }
+cal.onmousedown = e => { const p = calPos(e); drag = {key: selField, x0: p.x, y0: p.y, rect: {x: p.x, y: p.y, w: 0, h: 0}}; };
+window.addEventListener('mousemove', e => {
+  if (!drag) return; const p = calPos(e);
+  drag.rect = {x: Math.min(drag.x0, p.x), y: Math.min(drag.y0, p.y), w: Math.abs(p.x - drag.x0), h: Math.abs(p.y - drag.y0)};
+  drawCal();
+});
+window.addEventListener('mouseup', () => {
+  if (!drag) return;
+  if (drag.rect.w > 0.003 && drag.rect.h > 0.003) {
+    settings.regions[drag.key] = drag.rect; ocr.hist[drag.key] = []; saveSettings();
+    const i = FIELDS.findIndex(f => f.key === drag.key);
+    if (i < FIELDS.length - 1 && !settings.regions[FIELDS[i + 1].key]) selField = FIELDS[i + 1].key;   // move on to next field
+  }
+  drag = null; renderCapture();
+});
+$('#calFreeze').onchange = () => { drawCal.frozen = null; drawCal(); };
+
+/* ============ LIBRARY ============ */
+function renderLibrary() {
+  const fsel = $('#libFaction');
+  if (fsel.options.length <= 1) fsel.innerHTML += FACTIONS.map(f => `<option>${esc(f)}</option>`).join('');
+  const fac = fsel.value, q = $('#libSearch').value.toLowerCase().trim();
+  const list = allBuilds().filter(b => (!fac || b.faction === fac) && (!q || (b.name + ' ' + b.notes + ' ' + b.matchup + ' ' + b.faction + ' ' + b.steps.map(s => s.text).join(' ')).toLowerCase().includes(q)));
+  $('#libGrid').innerHTML = list.map(b => `
+    <div class="card bcard">
+      <div class="row"><span class="fac">${esc(b.faction)}</span><span class="grow"></span>${b.preset ? '<span class="badge preset">Template</span>' : '<span class="badge live">★ Mine</span>'}</div>
+      <h4>${esc(b.name)}</h4>
+      <div class="muted" style="font-size:12px">${esc(b.matchup || '')} · ${b.steps.length} steps${b.author ? ' · by ' + esc(b.author) : ''}</div>
+      ${b.notes ? `<p>${esc(b.notes)}</p>` : ''}
+      <div class="acts">
+        <button class="btn sm primary" data-act="use" data-id="${esc(b.id)}">▶ Use</button>
+        ${b.preset ? '' : `<button class="btn sm" data-act="edit" data-id="${esc(b.id)}">✎ Edit</button>`}
+        <button class="btn sm" data-act="copy" data-id="${esc(b.id)}">⧉ Copy & edit</button>
+        <button class="btn sm" data-act="share" data-id="${esc(b.id)}">🔗 Copy share code</button>
+        <button class="btn sm" data-act="export" data-id="${esc(b.id)}">⇩ .json</button>
+        ${b.preset ? '' : `<button class="btn sm danger" data-act="del" data-id="${esc(b.id)}">🗑</button>`}
+      </div>
+    </div>`).join('') || '<div class="muted">No builds match.</div>';
+}
+$('#libFaction').onchange = renderLibrary;
+$('#libSearch').oninput = renderLibrary;
+$('#libGrid').onclick = async e => {
+  const btn = e.target.closest('[data-act]'); if (!btn) return;
+  const b = getBuild(btn.dataset.id); if (!b) return;
+  const act = btn.dataset.act;
+  if (act === 'use') { selectBuild(b.id); showTab('coach'); }
+  else if (act === 'edit') editBuild(b.id, false);
+  else if (act === 'copy') editBuild(b.id, true);
+  else if (act === 'export') download(slug(b.name) + '.dow-build.json', JSON.stringify(exportable(b), null, 2));
+  else if (act === 'share') {
+    const code = 'DOWBO:' + toB64(JSON.stringify(exportable(b)));
+    try { await navigator.clipboard.writeText(code); toast('Share code copied. Paste it into Import on any copy of this page.'); }
+    catch { prompt('Copy this share code:', code); }
+  }
+  else if (act === 'del') {
+    if (!confirm(`Delete "${b.name}"? This cannot be undone.`)) return;
+    customBuilds = customBuilds.filter(x => x.id !== b.id); saveBuilds();
+    if (coach.buildId === b.id) selectBuild(PRESETS[0].id);
+    renderBuildSelect(); renderLibrary(); toast('Build deleted');
+  }
+};
+const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'build';
+const exportable = b => { const {preset, ...rest} = b; return rest; };
+$('#libNew').onclick = () => newBuild();
+$('#libExportAll').onclick = () => {
+  if (!customBuilds.length) { toast("You don't have any custom builds yet"); return; }
+  download('my-dow-builds.json', JSON.stringify({app: 'dow-build-coach', version: 1, builds: customBuilds}, null, 2));
+};
+$('#libImport').onclick = () => {
+  const txt = prompt('Paste a share code or JSON here.\n(Click Cancel to pick a .json file instead.)');
+  if (txt == null) { $('#importFile').click(); return; }
+  if (txt.trim()) importText(txt.trim());
+};
+$('#importFile').onchange = async e => { const f = e.target.files[0]; if (f) importText(await f.text()); e.target.value = ''; };
+function importText(txt) {
+  try {
+    if (txt.startsWith('DOWBO:')) txt = fromB64(txt.slice(6));
+    let data = JSON.parse(txt);
+    const list = Array.isArray(data) ? data : data.builds ? data.builds : [data];
+    let n = 0;
+    for (const raw of list) {
+      const b = sanitizeBuild(raw); if (!b) continue;
+      if (getBuild(b.id)) b.id = 'c-' + uid();
+      customBuilds.push(b); n++;
+    }
+    if (!n) throw new Error('No valid builds found');
+    saveBuilds(); renderBuildSelect(); renderLibrary(); toast(`Imported ${n} build${n > 1 ? 's' : ''}`);
+  } catch (err) { alert('Import failed: ' + err.message); }
+}
+function sanitizeBuild(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.steps)) return null;
+  return {
+    id: typeof raw.id === 'string' && !raw.id.startsWith('p-') ? raw.id : 'c-' + uid(),
+    name: String(raw.name || 'Imported build').slice(0, 120), faction: String(raw.faction || 'Any / Other'),
+    matchup: String(raw.matchup || ''), author: String(raw.author || ''), notes: String(raw.notes || '').slice(0, 2000),
+    steps: raw.steps.slice(0, 300).map(s => ({
+      time: typeof s.time === 'string' ? parseTime(s.time) : numOrNull(s.time), text: String(s.text || '').slice(0, 200), detail: String(s.detail || '').slice(0, 400),
+      req: numOrNull(s.req), power: numOrNull(s.power), advance: ADV[s.advance] ? s.advance : 'auto', cat: CATS[s.cat] ? s.cat : 'unit'})),
+  };
+}
+
+/* ============ EDITOR ============ */
+let draft = null;
+const blankStep = (time = null) => ({time, text: '', detail: '', req: null, power: null, advance: 'auto', cat: 'unit'});
+function newBuild(silent) {
+  draft = {id: 'c-' + uid(), name: 'My new build', faction: curBuild()?.faction || 'Space Marines', matchup: '1v1 · Any', author: '', notes: '', steps: [blankStep(0)]};
+  draft._new = true;
+  if (!silent) showTab('editor');
+  renderEditor();
+}
+function editBuild(id, asCopy) {
+  const b = getBuild(id); if (!b) return;
+  draft = structuredClone(b); delete draft.preset;
+  if (asCopy || b.preset) { draft.id = 'c-' + uid(); draft.name = b.name + (b.preset ? '' : ' (copy)'); draft._new = true; draft.author = b.preset ? '' : b.author; }
+  showTab('editor'); renderEditor();
+}
+function renderEditor() {
+  const d = draft;
+  $('#editor').innerHTML = `
+    <div class="row" style="margin-bottom:12px"><h2 style="margin:0">${d._new ? 'New build' : 'Edit build'}</h2><span class="grow"></span>
+      <button class="btn" data-ed="sort">⇅ Sort by time</button>
+      <button class="btn" data-ed="discard">Discard</button>
+      <button class="btn primary" data-ed="save">💾 Save build</button>
+      <button class="btn primary" data-ed="saveuse">💾 Save & use</button></div>
+    <div class="ed-meta">
+      <div><label>Build name</label><input data-meta="name" value="${esc(d.name)}"></div>
+      <div><label>Faction</label><select data-meta="faction">${FACTIONS.map(f => `<option ${f === d.faction ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select></div>
+      <div><label>Matchup / mode</label><input data-meta="matchup" value="${esc(d.matchup)}" placeholder="1v1 vs Orks"></div>
+      <div><label>Author</label><input data-meta="author" value="${esc(d.author)}"></div>
+    </div>
+    <div><label class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.06em">Notes / strategy</label><textarea data-meta="notes" rows="2">${esc(d.notes)}</textarea></div>
+    <table class="steps">
+      <thead><tr><th></th><th>Time</th><th>Action (spoken aloud)</th><th>Note / tip</th><th>Req</th><th>Power</th><th>Type</th><th>Moves on</th><th></th></tr></thead>
+      <tbody>${d.steps.map((s, i) => `
+        <tr data-i="${i}">
+          <td class="num">${i + 1}</td>
+          <td class="w-time"><input data-k="time" value="${fmt(s.time)}" placeholder="m:ss"></td>
+          <td><input data-k="text" value="${esc(s.text)}" placeholder="e.g. Build Chapel-Barracks"></td>
+          <td><input data-k="detail" value="${esc(s.detail)}" placeholder="optional"></td>
+          <td class="w-cost"><input data-k="req" type="number" min="0" value="${s.req ?? ''}"></td>
+          <td class="w-cost"><input data-k="power" type="number" min="0" value="${s.power ?? ''}"></td>
+          <td class="w-sel"><select data-k="cat">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${k === s.cat ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+          <td class="w-sel"><select data-k="advance">${Object.entries(ADV).map(([k, v]) => `<option value="${k}" ${k === s.advance ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+          <td class="acts"><button class="btn sm ghost" data-row="up" title="Move up">↑</button><button class="btn sm ghost" data-row="down" title="Move down">↓</button><button class="btn sm ghost" data-row="ins" title="Insert step below">＋</button><button class="btn sm ghost" data-row="dup" title="Duplicate">⧉</button><button class="btn sm ghost" data-row="del" title="Delete">✕</button></td>
+        </tr>`).join('')}</tbody>
+    </table>
+    <div class="row" style="margin-top:10px"><button class="btn" data-ed="add">＋ Add step</button></div>
+    <details style="margin-top:16px"><summary style="cursor:pointer;color:var(--gold)">Paste many steps at once</summary>
+      <p class="muted" style="font-size:13px">One step per line: <code>time | action | note | req | power</code>. Only the action is required. Examples:<br>
+      <code>0:00 | Queue Servitor</code><br><code>0:05 | Build Chapel-Barracks | toward centre | 175 | 0</code><br><code>1:30 Build Plasma Generator</code></p>
+      <textarea id="bulkText" rows="6" placeholder="0:00 | Queue Servitor"></textarea>
+      <div class="row" style="margin-top:8px"><button class="btn" data-ed="bulk">Append these steps</button><button class="btn" data-ed="bulkreplace">Replace all steps</button></div>
+    </details>
+    <p class="muted" style="font-size:12px;margin-top:14px"><b>Moves on</b> sets how the coach knows a step is done.
+     <b>Auto</b>: when live reading sees Requisition/Power drop (you bought it); without live reading, at the next step's time.
+     <b>At its time</b>: for free actions like "capture a point".
+     <b>Manual</b>: only when you press Done. Costs are optional, but they make spend detection more accurate and turn on "can afford" bars.</p>`;
+}
+$('#editor').addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.meta) { draft[t.dataset.meta] = t.value; return; }
+  const tr = t.closest('tr[data-i]'); if (!tr || !t.dataset.k) return;
+  const s = draft.steps[+tr.dataset.i], k = t.dataset.k;
+  if (k === 'time') s.time = parseTime(t.value);
+  else if (k === 'req' || k === 'power') s[k] = numOrNull(t.value);
+  else s[k] = t.value;
+});
+$('#editor').addEventListener('change', e => { if (e.target.dataset.meta === 'faction') draft.faction = e.target.value; });
+$('#editor').addEventListener('click', e => {
+  const rb = e.target.closest('[data-row]');
+  if (rb) {
+    const i = +rb.closest('tr').dataset.i, st = draft.steps;
+    const op = rb.dataset.row;
+    if (op === 'up' && i > 0) [st[i - 1], st[i]] = [st[i], st[i - 1]];
+    if (op === 'down' && i < st.length - 1) [st[i + 1], st[i]] = [st[i], st[i + 1]];
+    if (op === 'ins') st.splice(i + 1, 0, blankStep(st[i].time));
+    if (op === 'dup') st.splice(i + 1, 0, structuredClone(st[i]));
+    if (op === 'del') st.splice(i, 1);
+    renderEditor(); return;
+  }
+  const eb = e.target.closest('[data-ed]'); if (!eb) return;
+  const op = eb.dataset.ed;
+  if (op === 'add') { const last = draft.steps[draft.steps.length - 1]; draft.steps.push(blankStep(last ? last.time : 0)); renderEditor(); $$('#editor tr[data-i]').pop()?.querySelector('[data-k=text]').focus(); }
+  if (op === 'sort') { draft.steps.sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9)); renderEditor(); }
+  if (op === 'bulk' || op === 'bulkreplace') {
+    const steps = parseBulk($('#bulkText').value);
+    if (!steps.length) { toast('No steps found in the pasted text'); return; }
+    draft.steps = op === 'bulk' ? draft.steps.filter(s => s.text.trim()).concat(steps) : steps;
+    renderEditor(); toast(`Added ${steps.length} steps`);
+  }
+  if (op === 'discard') { draft = null; showTab('builds'); }
+  if (op === 'save' || op === 'saveuse') {
+    draft.steps = draft.steps.filter(s => s.text.trim());
+    if (!draft.name.trim()) { alert('Give the build a name.'); return; }
+    if (!draft.steps.length) { alert('Add at least one step.'); return; }
+    const {_new, ...b} = draft;
+    const i = customBuilds.findIndex(x => x.id === b.id);
+    if (i >= 0) customBuilds[i] = b; else customBuilds.push(b);
+    saveBuilds(); draft._new = false; renderBuildSelect();
+    if (coach.buildId === b.id) { coach.idx = Math.min(coach.idx, b.steps.length); renderCoach(); }
+    toast('Build saved');
+    if (op === 'saveuse') { selectBuild(b.id); draft = null; showTab('coach'); } else renderEditor();
+  }
+});
+function parseBulk(text) {
+  return text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(line => {
+    let parts = line.split('|').map(x => x.trim());
+    if (parts.length === 1) { const m = line.match(/^(\d{1,2}:\d{2})\s+(.*)$/); parts = m ? [m[1], m[2]] : ['', line]; }
+    else if (parts.length >= 2 && parseTime(parts[0]) == null && parts[0] !== '') parts.unshift('');
+    const [t, text, detail = '', req = '', power = ''] = parts;
+    const lower = (text || '').toLowerCase();
+    const cat = /research|upgrade|tier/.test(lower) ? 'research' : /listening|generator|banner|relic/.test(lower) ? 'economy' : /build|construct/.test(lower) ? 'building' : /capture|cap |move|attack|scout|harass|send/.test(lower) ? 'action' : 'unit';
+    return {time: parseTime(t), text: text || '', detail, req: numOrNull(req), power: numOrNull(power), cat, advance: cat === 'action' ? 'time' : 'auto'};
+  }).filter(s => s.text);
+}
+
+/* ============ init ============ */
+renderBuildSelect();
+renderCoach();
+log('Ready. Pick a build, then press Start or turn on live reading in <b>Live Screen Setup</b>.');
+</script>
+</body>
+</html>
