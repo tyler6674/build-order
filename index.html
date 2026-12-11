@@ -262,6 +262,7 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
       <li>Reinforcing a squad also spends Requisition, so it can count as "you did the step". When you go off-script, click the right step in the list to get back on track.</li>
       <li><b>Prices fill in by themselves.</b> The coach has a Dawn of War IV price list for Space Marines, Orks, Necrons and Adeptus Mechanicus (about 350 items). Write a step like "Train Intercessor Squad" or "Build an Armoury" and the price is looked up from the name, so pasted and imported builds track too. Type a cost in the editor only to override it. Make sure the build's faction is set right.</li>
       <li><b>Necrons</b> only have Dominion, so there's just one box to set. <b>Adeptus Mechanicus</b> units get cheaper as Noosphere rises, and Necron prices drop as you hold Power Nodes; the coach allows for both.</li>
+      <li><b>Steps that cost nothing</b> (picking your commander, "capture resources") count as done as soon as you buy something after them. If the reader missed a purchase (for example one made before you started capture), it's counted as done once you've bought two things after it.</li>
       <li><b>Misreads:</b> if the reader briefly misreads a number, the coach ignores it, and if a number jumps straight back up after a tick, that tick is undone. Draw the Power box yourself for the best accuracy: then a step that costs Power only ticks when Power actually drops.</li>
       <li>The included builds are <b>starting templates</b>. Unit names and timings change between patches and expansions (Dark Crusade, Soulstorm, Definitive Edition), so copy one and adjust it to your own play.</li>
     </ul>
@@ -276,7 +277,7 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
 </main>
 <div id="toast"></div>
 
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" async></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js" async></script>
 <script>
 "use strict";
 /* ============ helpers ============ */
@@ -1358,15 +1359,16 @@ function fitsExactly(st, d, live) {   // best fit over every price the item can 
   return best;
 }
 function onSpend(drops) {
-  if (!coach.pend) { coach.pend = {req: 0, power: 0}; sleep(2500).then(settleSpend); }
-  for (const k in drops) coach.pend[k] += drops[k];
+  if (!coach.pend) { coach.pend = {req: 0, power: 0}; coach.pendBase = {}; coach.pendAt = performance.now(); sleep(2500).then(settleSpend); }
+  for (const k in drops) { coach.pend[k] += drops[k]; if (coach.pendBase[k] == null && ocr.value[k] != null) coach.pendBase[k] = ocr.value[k] + drops[k]; }   // the number before the drop
 }
 const lostDigit = (a, b) => { const A = String(a), B = String(b); if (B.length !== A.length - 1) return false; for (let i = 0; i < A.length; i++) if (A.slice(0, i) + A.slice(i + 1) === B) return true; return false; };
 function bounceBack(k, rise) {   // returns true if it explained the jump
   // a pending spend of about this size never happened
-  if (coach.pend && coach.pend[k] && rise >= coach.pend[k] * 0.6) { coach.pend[k] = 0; log(`🙈 Ignored a misread (${resName(k)} jumped back up)`); return true; }
+  const near = d => rise >= d * 0.85 - (facCfg().small ? 2 : 10) && rise <= d * 1.2 + (facCfg().small ? 4 : 40);   // back up by about what went down (+ a little income)
+  if (coach.pend && coach.pend[k] && near(coach.pend[k])) { coach.pend[k] = 0; log(`🙈 Ignored a misread (${resName(k)} jumped back up)`); return true; }
   const L = coach.lastSpend;
-  if (L && performance.now() - L.at < 15000 && L.drops[k] && rise >= L.drops[k] * 0.6 && rise <= L.drops[k] * 1.6 + 60) {
+  if (L && performance.now() - L.at < 15000 && L.drops[k] && near(L.drops[k])) {
     coach.idx = L.idx; coach.extra = L.extra; coach.lastSpend = null;
     log(`↩ Undid the last tick: ${resName(k)} jumped back up (a misread, or you cancelled it)`);
     renderCoach(); return true;
@@ -1375,6 +1377,14 @@ function bounceBack(k, rise) {   // returns true if it explained the jump
 }
 function settleSpend() {
   const drops = coach.pend; coach.pend = null; if (!drops) return;
+  // a real purchase stays spent; a misread bounces straight back up. Drop the part that didn't stay down.
+  const base = coach.pendBase || {}, el = (performance.now() - (coach.pendAt || 0)) / 1000; coach.pendBase = null;
+  for (const k of ['req', 'power']) {
+    const now = ocr.value[k];
+    if (!drops[k] || base[k] == null || now == null || drops[k] < (k === 'power' ? 4 : facCfg().small ? 4 : 60)) continue;
+    const ifMisread = base[k] + (ocr.rate[k] || 0) * el;   // where the number would be if nothing was bought
+    if (now > ifMisread - drops[k] / 2) { log(`🙈 Ignored a misread (${resName(k)} dipped by ${drops[k]} and came straight back)`); drops[k] = 0; }
+  }
   for (const k of ['req', 'power']) if (!drops[k]) delete drops[k];
   if (!Object.keys(drops).length) return;   // the drop turned out to be a misread
   const desc = Object.entries(drops).map(([k, v]) => `${v} ${k}`).join(' + ');
@@ -1426,6 +1436,23 @@ function settleSpend() {
     if (k <= first) goTo(k + 1, `bought for ${desc}`);
     else { coach.extra.add(k); log(`✓ Built early: <b>${esc(st.text)}</b> (${desc})`); renderCoach(); }
   }
+  catchUp(b, desc);
+}
+// Once you've bought things further down the list, the steps before them must be done already:
+// steps with no cost (lobby choices, "capture resources"…) as soon as one later thing is bought,
+// and a purchase the reader didn't see (e.g. bought before capture started) once two later things are bought.
+function catchUp(b, desc) {
+  let i = coach.idx; const missed = [];
+  while (i < b.steps.length) {
+    if (coach.extra.has(i)) { i++; continue; }
+    let later = 0; for (const k of coach.extra) if (k > i) later++;
+    if (!later) break;
+    if (hasCost(b.steps[i])) { if (later < 2) break; missed.push(b.steps[i].text); }
+    i++;
+  }
+  if (i === coach.idx) return;
+  for (const t of missed) log(`⏭ Counted as done: <b>${esc(t)}</b> (you've bought what comes after it; click it in the list if you still need it)`);
+  goTo(i, `bought for ${desc}`);
 }
 function legacySpend(b, drops, desc) {   // builds without costs: any purchase completes the next step
   let j = coach.idx;
@@ -1458,6 +1485,8 @@ async function startCapture() {
 }
 function stopCapture() {
   ocr.running = false;
+  for (const w of [ocr.worker, ocr.nextWorker]) w?.terminate().catch(() => {});   // free the reader's memory
+  ocr.worker = ocr.nextWorker = null;
   ocr.stream?.getTracks().forEach(t => t.stop()); ocr.stream = null; video.srcObject = null;
   ocr.value = {}; ocr.hist = {}; ocr.raw = {}; ocr.lastOk = {}; ocr.at = {}; ocr.rate = {}; ocr.changedAt = {}; ocr.spike = {}; ocr.powerProven = false;
   $('#btnCap').disabled = false; $('#btnCapStop').disabled = true; setPill();
@@ -1477,13 +1506,24 @@ async function ensureWorker() {
   $('#ocrStatus').textContent = 'Loading text reader…';
   for (let k = 0; k < 50 && !window.Tesseract; k++) await sleep(200);
   if (!window.Tesseract) { $('#ocrStatus').textContent = '⚠ Text reader could not load (needs internet the first time).'; throw new Error('Tesseract.js failed to load'); }
-  ocr.worker = await Tesseract.createWorker('eng');
-  await ocr.worker.setParameters({tessedit_char_whitelist: '0123456789/+()-', tessedit_pageseg_mode: '7'});
+  ocr.worker = await makeReader(); ocr.reads = 0;
   $('#ocrStatus').textContent = 'Text reader ready';
 }
+async function makeReader() {
+  const w = await Tesseract.createWorker('eng');
+  await w.setParameters({tessedit_char_whitelist: '0123456789/+()-', tessedit_pageseg_mode: '7'});
+  return w;
+}
+// The text reader's memory only grows while it runs, so swap in a fresh one every ~1000 reads (5-10 minutes).
+// The new one is made while the old one keeps reading, so no reads are missed.
+async function freshReader() {
+  if (ocr.nextWorker || ocr.makingWorker) return;
+  ocr.makingWorker = true;
+  try { ocr.nextWorker = await makeReader(); } catch (e) { console.warn(e); } finally { ocr.makingWorker = false; }
+}
 
-const work = document.createElement('canvas'), wctx = work.getContext('2d', {willReadFrequently: true});
-function cropProcess(r) {
+const work = document.createElement('canvas'), wctx = work.getContext('2d', {willReadFrequently: true}), outs = {};
+function cropProcess(r, key) {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) return null;
   const sx = r.x * vw, sy = r.y * vh, sw = Math.max(2, r.w * vw), sh = Math.max(2, r.h * vh);
@@ -1499,7 +1539,7 @@ function cropProcess(r) {
     const isText = settings.invert ? lum[q] > th : lum[q] < th;
     const v = isText ? 0 : 255; d[p] = d[p + 1] = d[p + 2] = v; d[p + 3] = 255;
   }
-  const out = document.createElement('canvas'); out.width = W + pad * 2; out.height = H + pad * 2;
+  const out = (outs[key || '_'] ||= document.createElement('canvas')); out.width = W + pad * 2; out.height = H + pad * 2;
   const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height);
   wctx.putImageData(img, 0, 0); o.drawImage(work, pad, pad);
   return out;
@@ -1531,15 +1571,18 @@ function accept(f, v) {
 }
 async function ocrLoop() {
   while (ocr.running) {
+    if (ocr.nextWorker) { const old = ocr.worker; ocr.worker = ocr.nextWorker; ocr.nextWorker = null; ocr.reads = 0; old?.terminate().catch(() => {}); }
+    else if ((ocr.reads || 0) > 1000) freshReader();
     const t0 = performance.now(), before = {req: ocr.value.req, power: ocr.value.power}, tBefore = {...ocr.at};
     for (const f of activeFields()) {
       const r = settings.regions[f.key];
       if (!r || !ocr.running) continue;
-      const c = cropProcess(r); if (!c) continue;
+      const c = cropProcess(r, f.key); if (!c) continue;
       const pv = $('#pv-' + f.key);
       if (pv && $('#tab-capture').classList.contains('active')) { pv.width = c.width; pv.height = c.height; pv.getContext('2d').drawImage(c, 0, 0); }
       let text = '';
-      try { text = (await ocr.worker.recognize(c)).data.text; } catch (e) { console.warn(e); continue; }
+      if (!ocr.worker) break;
+      try { text = (await ocr.worker.recognize(c)).data.text; ocr.reads = (ocr.reads || 0) + 1; } catch (e) { console.warn(e); continue; }
       const v = parseReading(f, text);
       ocr.raw[f.key] = text.trim();
       const rd = $('#rd-' + f.key); if (rd) rd.textContent = v == null ? `✗ "${text.trim()}"` : (typeof v === 'object' ? `${v.cur}/${v.max}` : v);
@@ -1565,13 +1608,13 @@ async function ocrLoop() {
           if (!bounceBack(k, rise)) ocr.spike[k] = {at: performance.now(), rise};   // nothing to undo: maybe this HIGH number is the misread, so don't count the fall back as a purchase
           continue;
         }
-        if (dt > 0.2 && rise < 150) { const r = rise / dt; ocr.rate[k] = ocr.rate[k] == null ? r : ocr.rate[k] * 0.8 + r * 0.2; }
+        if (dt > 0.2 && rise < (k === 'power' ? 8 : 150)) { const r = rise / dt; ocr.rate[k] = ocr.rate[k] == null ? r : ocr.rate[k] * 0.8 + r * 0.2; }
         continue;
       }
       // the drop we see is smaller than the price by the income earned between the two reads
       const spent = diff > 0 ? Math.round(diff + Math.min(60, (ocr.rate[k] || 0) * dt)) : 0;
       const sp = ocr.spike[k];
-      if (sp && performance.now() - sp.at < 8000 && spent >= sp.rise * 0.6 && spent <= sp.rise * 1.6 + 10) { ocr.spike[k] = null; log(`🙈 Ignored a misread (${resName(k)} jumped up to ${a} and back)`); continue; }
+      if (sp && performance.now() - sp.at < 8000 && Math.abs(spent - sp.rise) <= Math.max(small ? 3 : 15, sp.rise * 0.12)) { ocr.spike[k] = null; log(`🙈 Ignored a misread (${resName(k)} jumped up to ${a} and back)`); continue; }
       if (spent > (k === 'power' ? 200 : small ? 300 : 1400) || (a >= 100 && spent > (small ? 60 : 300) && lostDigit(a, b))) { log(`🙈 Ignored a misread (${resName(k)} ${a} → ${b})`); continue; }   // too big for one purchase, or a digit went missing
       if (spent >= minDrop(k)) drops[k] = spent;
     }
