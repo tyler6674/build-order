@@ -261,7 +261,7 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
       <li>Run the game in <b>Windowed</b> or <b>Borderless/Fullscreen-windowed</b> mode. Exclusive fullscreen often shows a black screen to any capture tool.</li>
       <li>Best with two monitors: game on one, this page on the other. With <b>Voice</b> on you can play on one screen and just listen.</li>
       <li>Keyboard shortcuts only work while this page has focus: <code>Space</code>/<code>→</code> next, <code>←</code> back, <code>S</code> start/pause, <code>R</code> reset.</li>
-      <li>Reinforcing a squad also spends Requisition, so it can count as "you did the step". When you go off-script, click the right step in the list to get back on track.</li>
+      <li>Reinforcing: the coach knows what one model costs for each squad you have (e.g. 60 for an Intercessor), so a drop of exactly N models (3 Intercessors = 180) is logged as 🩹 reinforcing and doesn't tick a building. A reinforce that happens to cost the same as the next step can still fool it: use Undo or click the right step in the list.</li>
       <li><b>Prices fill in by themselves.</b> The coach has a Dawn of War IV price list for Space Marines, Orks, Necrons and Adeptus Mechanicus (about 350 items). Write a step like "Train Intercessor Squad" or "Build an Armoury" and the price is looked up from the name, so pasted and imported builds track too. Type a cost in the editor only to override it. Make sure the build's faction is set right.</li>
       <li><b>Necrons</b> only have Dominion, so there's just one box to set. <b>Adeptus Mechanicus</b> units get cheaper as Noosphere rises, and Necron prices drop as you hold Power Nodes; the coach allows for both.</li>
       <li><b>Game messages box</b> (Live Screen Setup → "Game messages"): draw a tall box over the message list under the objective at the top-left, just right of the icons. "Unit Ready / Intercessor Squad" and finished upgrades tick steps (other messages like "Unit Attacked" are ignored). If the game is still suggesting something (e.g. "Build a Sanctum") two minutes after the coach ticked it, the tick is taken back. Buildings aren't announced by the game, so they're still matched on Requisition/Power. Everything it reads is written in the event log.</li>
@@ -698,6 +698,12 @@ const normWords = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ')
 const PRICES = {};
 for (const [fac, rows] of Object.entries(PRICE_DATA))
   PRICES[fac] = rows.map(([names, prices, kind]) => ({name: names[0], keys: [...new Set(names.map(normWords))], prices, req: prices[0][0], power: prices[0][1], kind}));
+// Reinforcing: price of ONE model [req, power, models in a full squad] (allthings.how unit tables, patch 1.0.x). Necrons don't reinforce.
+const REINFORCE = {
+  'Space Marines': {'Infiltrator Squad': [53, 0, 5], 'Intercessor Squad': [60, 0, 5], 'Assault Intercessor Squad': [60, 0, 5], 'Eliminator Squad': [113, 0, 3], 'Bladeguard Veteran Squad': [125, 5, 3], 'Eradicator Squad': [113, 8, 3], 'Terminator Squad': [83, 9, 5], 'Outrider Squad': [113, 4, 3]},
+  'Orks': {'Gretchin': [3, 0, 10], 'Shoota Boyz': [8, 0, 10], 'Slugga Boyz': [8, 0, 10], 'Stormboyz': [11, 0, 10], 'Flash Gitz': [25, 3, 5], 'Meganobz': [58, 7, 3], 'Beast Snagga Boyz': [8, 1, 10], 'Squighog Boyz': [42, 3, 3], 'Deffkoptas': [50, 3, 3]},
+  'Adeptus Mechanicus': {'Skitarii Marshal': [62, 5, 3], 'Corpuscarii Electro-priests': [25, 2, 5], 'Kataphron Breachers': [32, 3, 3], 'Kataphron Destroyers': [32, 3, 3], 'Kastelan Robot Maniple': [160, 20, 2], 'Skitarii Rangers': [5, 0, 10], 'Skitarii Vanguards': [5, 0, 10], 'Sicarian Ruststalkers': [24, 2, 5]},
+};
 const BUY_VERB = /\b(upgrade|equip|wargear|purchase|attach|research|unlock)/i;
 function priceFor(text, faction) {
   const list = PRICES[faction]; if (!list || !text) return null;
@@ -1124,7 +1130,7 @@ function showTab(name) {
 $$('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
 /* ============ COACH ============ */
-const coach = {buildId: load(LS.active, 'p-sm-chaplain-dow4'), idx: 0, extra: new Set(), tickedAt: new Map(), pend: null, running: false, startedAt: 0, acc: 0, affordSaid: false, lastAdv: {t: 0, res: []}};
+const coach = {buildId: load(LS.active, 'p-sm-chaplain-dow4'), idx: 0, extra: new Set(), tickedAt: new Map(), owned: new Set(), pend: null, running: false, startedAt: 0, acc: 0, affordSaid: false, lastAdv: {t: 0, res: []}};
 if (!getBuild(coach.buildId)) coach.buildId = 'p-sm-chaplain-dow4';
 const curBuild = () => getBuild(coach.buildId);
 const elapsed = () => coach.acc + (coach.running ? (performance.now() - coach.startedAt) / 1000 : 0);
@@ -1209,7 +1215,7 @@ function startCoach() {
 }
 function pauseCoach() { if (!coach.running) return; coach.acc = elapsed(); coach.running = false; $('#btnStart').textContent = '▶ Resume'; log('Timer paused'); }
 function resetCoach(silent) {
-  coach.running = false; coach.acc = 0; coach.idx = 0; coach.extra.clear(); coach.tickedAt.clear(); coach.lastSpend = null; coach.affordSaid = false; ocr.autoStarted = false; coach.discF = 1; msgr.done = {};
+  coach.running = false; coach.acc = 0; coach.idx = 0; coach.extra.clear(); coach.tickedAt.clear(); coach.lastSpend = null; coach.affordSaid = false; ocr.autoStarted = false; coach.discF = 1; msgr.done = {}; coach.owned.clear();
   $('#btnStart').textContent = '▶ Start'; renderCoach(); if (!silent) log('Reset');
 }
 $('#btnStart').onclick = () => coach.running ? pauseCoach() : startCoach();
@@ -1368,7 +1374,7 @@ function fitPrice(c, d, live, disc) {
     if (!live[k]) continue;   // e.g. Power not found yet: judge on Requisition alone
     const got = d[k] || 0, need = Math.ceil(c[i] * f - 1e-9);
     if (need) {
-      if (k === 'power' && got < need * 0.5) { if (need >= 10 && live.powerSure) return null; err += 0.1; continue; }   // Power drop not seen: weaker match
+      if (k === 'power' && got < need * 0.5) { if (need >= 5 && live.powerSure) return null; err += 0.1; continue; }   // Power drop not seen: weaker match
       if (got < need * 0.75 - slackLo || got > need * 1.25 + slackHi) return null; err += Math.abs(got - need) / need; used++;
     }
     else { if (got >= (k === 'power' ? 8 : small ? 3 : 25)) return null; err += got / (k === 'power' ? 10 : 50); }   // it dropped but this item doesn't cost it
@@ -1440,6 +1446,14 @@ function settleSpend() {
   if (multi) openE = Math.min(openE, multi.e);
   let again = null;
   for (let k = 0; k < b.steps.length; k++) if ((k < coach.idx || coach.extra.has(k)) && hasCost(b.steps[k])) { const r = fitsExactly(b.steps[k], rem, live); if (r && (!again || r.e < again.e)) again = {k, e: r.e}; }
+  // reinforcing a squad you own: N models' worth (3 Intercessors = 180) can look like a cheap building (Power Generator 150, Barracks 200)
+  const rf = reinforceFit(rem, live);
+  if (rf) {
+    const bk = best ? autoPrice(b.steps[best.k])?.kind : null, bestE = best ? best.e - cands.indexOf(best.k) * 0.05 : Infinity;
+    const stepE = Math.min(bestE, multi ? multi.e : Infinity);
+    const margin = bk === 'unit' || bk === 'commander' ? -0.02 : 0.02;   // a new squad and a squad's worth of reinforcements can cost the same: the squad step wins those
+    if ((!best && !multi) || rf.e <= stepE + margin) { log(`🩹 ${desc} looks like reinforcing (${esc(rf.label)}), list unchanged`); return; }
+  }
   if (again && again.e + 0.12 < openE) { log(`🔁 ${desc} looks like another <b>${esc(b.steps[again.k].text)}</b> (already ticked), list unchanged`); return; }
   if (multi && (!best || multi.e < best.e)) { best = null; hits.push(...cands.slice(0, multi.n)); }
   if (best) { hits.push(best.k); if (drops.req && drops.power && costOf(b.steps[best.k]).power >= 5) ocr.powerProven = true; if (discountFor(b.steps[best.k])) coach.discF = (coach.discF ?? 1) * 0.6 + best.f * 0.4; }
@@ -1447,7 +1461,7 @@ function settleSpend() {
     // 2) several things bought between two reads: take steps in order while the money covers them
     for (const k of cands) {
       const c = costOf(b.steps[k]);
-      if (live.powerSure && c.power >= 10 && !((rem.power || 0) >= c.power * 0.5)) continue;   // costs Power but Power didn't drop
+      if (live.powerSure && c.power >= 5 && !((rem.power || 0) >= c.power * 0.5)) continue;   // costs Power but Power didn't drop
       if (!live.power || !(rem.power > 0)) c.power = 0; if (!live.req) c.req = 0;
       if (!c.req && !c.power) continue;
       // more than two buys in one read gap is almost always a misread, unless they're repeats of the same thing (3 Scarabs, 3 Gretchin…)
@@ -1457,7 +1471,7 @@ function settleSpend() {
       if ((rem.req || 0) >= c.req * 0.85 && (rem.power || 0) >= c.power * 0.85) { hits.push(k); rem.req = (rem.req || 0) - c.req; rem.power = (rem.power || 0) - c.power; }
       if ((rem.req || 0) < minDrop('req') && (rem.power || 0) < 8) break;
     }
-    if (!hits.length || (rem.req || 0) > minDrop('req') * 3) { log(`…${desc} doesn't match anything coming up (reinforcing or an extra unit?), list unchanged`); return; }   /* money left over that nothing explains: it was something else */
+    if (!hits.length || (rem.req || 0) > minDrop('req') * 3) { const x = extraUnit(drops, live); log(`…${desc} doesn't match anything coming up${x ? ` (looks like an extra <b>${esc(x)}</b>)` : ' (reinforcing or an extra unit?)'}, list unchanged`); return; }   /* money left over that nothing explains: it was something else */
     if (live.power && (rem.power || 0) >= 8) {   /* Power dropped too, but nothing ticked costs it */
       const o = otherBuy(drops, live);
       if (o) { log(`…${desc} looks like <b>${esc(o)}</b>, which isn't coming up yet, so the list is unchanged`); return; }
@@ -1467,6 +1481,39 @@ function settleSpend() {
   coach.lastSpend = {at: performance.now(), drops, idx: coach.idx, extra: new Set(coach.extra), label: hits.map(k => b.steps[k].text).join(' + ') + ` (${desc})`};
   for (const k of hits) tickStep(k, `bought for ${desc}`, 'spend');
   catchUp(b, desc);
+}
+// squads you have: ticked unit steps, units named in steps you're past (starting units), extra squads seen bought or announced
+function ownedUnits() {
+  const b = curBuild(), tab = REINFORCE[b?.faction]; if (!tab) return [];
+  const count = {}; for (const n of coach.owned) count[n] = 1;
+  b.steps.forEach((st, k) => { if (k < coach.idx || coach.extra.has(k)) { const p = priceFor(st.text, b.faction); if (p && tab[p.name]) count[p.name] = (count[p.name] || 0) + 1; } });
+  const kind = n => PRICES[b.faction].find(it => it.name === n)?.kind;
+  // how many models could be missing at once: one commander; for squads, a full squad per squad you have (at least two squads' worth)
+  return Object.keys(count).filter(n => tab[n]).map(n => ({name: n, req: tab[n][0], power: tab[n][1], models: tab[n][2] * (kind(n) === 'commander' ? 1 : Math.max(2, count[n]))}));
+}
+// does the drop equal N models of one squad type you own? {e, label} or null
+function reinforceFit(d, live) {
+  const R = live.req ? d.req || 0 : 0, P = live.power ? d.power || 0 : null; if (!R) return null;
+  const fs = facCfg().discount ? [1, Math.min(1, coach.discF ?? 1)] : [1];
+  let best = null;
+  for (const u of ownedUnits()) {
+    if (u.req < 40 && !(u.power >= 2 && P != null)) continue;   // a few req a model (Boyz, Skitarii): N of them fits almost any number, so only trust it when Power matches too
+    for (const f of fs) for (let n = 1; n <= u.models; n++) {
+    const r = Math.round(n * u.req * f), p = Math.round(n * u.power * f);
+    if (Math.abs(R - r) > Math.min(Math.max(4, r * 0.04), u.req * f * 0.3)) continue;
+    if (P != null && Math.abs(P - p) > Math.max(2, p * 0.2)) continue;
+    const e = Math.abs(R - r) / r + (P != null && p ? Math.abs(P - p) / Math.max(p, 5) : 0);
+    if (!best || e < best.e) best = {e, label: `${n} × ${u.name.replace(/ Squad$/, '')} model${n > 1 ? 's' : ''}, ${r} req${p ? ' + ' + p + ' power' : ''}`};
+    }
+  }
+  return best;
+}
+// a whole new squad that isn't in the build: remember it (so reinforcing it is recognised later)
+function extraUnit(d, live) {
+  const fac = curBuild()?.faction, disc = facCfg().discount || 0; let best = null;
+  for (const it of PRICES[fac] || []) if (it.kind === 'unit') for (const p of it.prices) { const r = fitPrice(p, d, live, disc); if (r && r.e <= 0.06 && (!best || r.e < best.e)) best = {e: r.e, name: it.name}; }
+  if (best) coach.owned.add(best.name);
+  return best && best.name;
 }
 // something from the faction's whole price list that costs Power and fits the drop closely (a real purchase off the build, not a misread)
 function otherBuy(d, live) {
@@ -1808,6 +1855,7 @@ function noteDone(n, now) {   // one message = one thing finished; only tick if 
   const ks = stepsAbout(n, b); if (!ks.length) return;
   const name = n.item || normWords(n.subject), isDone = k => k < coach.idx || coach.extra.has(k);
   msgr.done[name] = (msgr.done[name] || 0) + 1;
+  if (n.item) coach.owned.add(n.item);
   const k = ks.find(k => !isDone(k));
   if (k == null || msgr.done[name] <= ks.filter(isDone).length) return;
   const snap = {at: now, drops: {}, idx: coach.idx, extra: new Set(coach.extra), label: `${b.steps[k].text} (the game said so)`};
