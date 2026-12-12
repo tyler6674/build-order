@@ -1583,8 +1583,8 @@ async function startCapture() {
 }
 function stopCapture() {
   ocr.running = false;
-  for (const w of [ocr.worker, ocr.nextWorker]) w?.terminate().catch(() => {});   // free the readers' memory
-  ocr.worker = ocr.nextWorker = null;
+  const ws = [ocr.worker, ocr.nextWorker]; ocr.worker = ocr.nextWorker = null;
+  Promise.resolve(ocr.busy).catch(() => {}).finally(() => { for (const w of ws) w?.terminate().catch(() => {}); });   // free the readers' memory once the read in progress finishes
   ocr.stream?.getTracks().forEach(t => t.stop()); ocr.stream = null; video.srcObject = null;
   ocr.value = {}; ocr.hist = {}; ocr.raw = {}; ocr.lastOk = {}; ocr.at = {}; ocr.rate = {}; ocr.changedAt = {}; ocr.spike = {}; ocr.powerProven = false;
   $('#btnCap').disabled = false; $('#btnCapStop').disabled = true; setPill();
@@ -1622,7 +1622,7 @@ async function freshReader() {
 
 const work = document.createElement('canvas'), wctx = work.getContext('2d', {willReadFrequently: true}), outs = {};
 const greyish = (R, G, B) => { const mx = Math.max(R, G, B); return mx - Math.min(R, G, B) <= mx * 0.4; };   // white/grey digits (and their edges blended into the brown HUD); not green income, red upkeep, coloured icons
-const NUMCROP = {colour: true, wipe: false, grow: true, lines: false};   // number-box clean-up steps (switchable for testing)
+const NUMCROP = {colour: true, wipe: false, grow: true, lines: false, trim: true};   // number-box clean-up steps (switchable for testing)
 function cropProcess(r, key) {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) return null;
@@ -1661,14 +1661,31 @@ function cropProcess(r, key) {
     }
   }
   let lineRow = null;
-  if (num) {   // HUD border lines: rows that are mostly ink right across the box
-    lineRow = new Uint8Array(H); for (let y = 0; y < H; y++) { let n = 0; for (let x = 0; x < BW; x++) if (!d[(y * W + x) * 4]) n++; lineRow[y] = n > BW * 0.6 ? 1 : 0; }
+  if (num) {   // HUD border lines: rows with one unbroken stroke across most of the box, longer than a digit is tall (a "7" or "3" top isn't)
+    const need = Math.max(BW * 0.6, H * 1.2);
+    lineRow = new Uint8Array(H); for (let y = 0; y < H; y++) { let run = 0, longest = 0; for (let x = 0; x < BW; x++) { if (!d[(y * W + x) * 4]) { if (++run > longest) longest = run; } else run = 0; } lineRow[y] = longest > need ? 1 : 0; }
     if (NUMCROP.lines) for (let y = 0; y < H; y++) if (lineRow[y]) for (let x = 0; x < W; x++) { const p = (y * W + x) * 4; d[p] = d[p + 1] = d[p + 2] = 255; }
+  }
+  // a box much taller than the digits takes in HUD borders and whatever is above/below: keep only the band of rows the digits are in
+  let top = 0, bot = H;
+  if (num && NUMCROP.trim) {
+    const rowInk = new Uint16Array(H);
+    for (let y = 0; y < H; y++) if (!lineRow[y]) { let n = 0; for (let x = 0; x < BW; x++) if (!d[(y * W + x) * 4]) n++; rowInk[y] = n; }
+    const minRow = Math.max(1, BW * 0.01), gapR = Math.max(1, H * 0.04);
+    let best = null, s0 = -1, last = -1, sum = 0;
+    for (let y = 0; y < H; y++) {
+      if (rowInk[y] < minRow) continue;
+      if (s0 >= 0 && y - last > gapR + 1) { if (!best || sum > best.sum) best = {s: s0, e: last, sum}; s0 = -1; }
+      if (s0 < 0) { s0 = y; sum = 0; }
+      sum += rowInk[y]; last = y;
+    }
+    if (s0 >= 0 && (!best || sum > best.sum)) best = {s: s0, e: last, sum};
+    if (best) { const bh = best.e - best.s + 1; if (bh < H * 0.8 && bh > H * 0.15) { const m = Math.round(bh * 0.25); top = Math.max(0, best.s - m); bot = Math.min(H, best.e + 1 + m); } }
   }
   let R = num ? BW : W;   // by default, just the box
   if (num && ex > 0 && whiteOnly) {   // white digits running across the right edge: keep the whole number
     // HUD border lines (rows that are mostly ink across the box) would join everything into one run: leave those rows out
-    const ink = new Uint16Array(W); for (let q = 0, p = 0; q < lum.length; q++, p += 4) if (!d[p] && !lineRow[(q / W) | 0]) ink[q % W]++;
+    const ink = new Uint16Array(W); for (let q = 0, p = 0; q < lum.length; q++, p += 4) { const y = (q / W) | 0; if (!d[p] && !lineRow[y] && y >= top && y < bot) ink[q % W]++; }
     const gap = Math.max(2, H * 0.22), minInk = Math.max(1, H * 0.04), runs = [];
     for (let x = 0, s = -1, last = -1e9; x <= W; x++) {
       const on = x < W && ink[x] >= minInk;
@@ -1677,9 +1694,9 @@ function cropProcess(r, key) {
     }
     for (const [a, z] of runs) if (a > 2 && a <= BW && z > BW && z - a < BW + H * 1.5) R = Math.min(W, z + 3);   // a run starting at the crop's very edge, or far wider than a number, isn't digits
   }
-  const out = (outs[key || '_'] ||= document.createElement('canvas')); out.width = R + pad * 2; out.height = H + pad * 2;
+  const out = (outs[key || '_'] ||= document.createElement('canvas')); out.width = R + pad * 2; out.height = bot - top + pad * 2;
   const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height);
-  wctx.putImageData(img, 0, 0); o.drawImage(work, 0, 0, R, H, pad, pad, R, H);
+  wctx.putImageData(img, 0, 0); o.drawImage(work, 0, top, R, bot - top, pad, pad, R, bot - top);
   return out;
 }
 function otsu(h, total) {
@@ -1696,16 +1713,17 @@ function parseReading(f, text) {
   const m = t.match(/^(\d{1,3})\/(\d{1,3})$/); if (!m) return null;
   const cur = +m[1], max = +m[2]; if (cur > max + 5) return null; return {cur, max};
 }
-function accept(f, v) {
+function accept(f, v, at) {   // the smoothed value; ocr.at[key] = when the frame behind that value was captured (the median trails a rising number, so this matters for income)
   const h = (ocr.hist[f.key] ||= []);
-  h.push(v); if (h.length > 3) h.shift();
+  h.push({v, at}); if (h.length > 3) h.shift();
+  let pick;
   if (f.type === 'num') {
-    if (h.length < 2) return h[0];
-    if (h.length === 2) return h[0] === h[1] ? h[1] : ocr.value[f.key] ?? h[1];
-    return [...h].sort((a, b) => a - b)[1];   // median of last 3 → ignores a single misread
-  }
-  const k = JSON.stringify(v);
-  return h.length >= 2 && JSON.stringify(h[h.length - 2]) === k ? v : (ocr.value[f.key] ?? v);
+    if (h.length < 2) pick = h[0];
+    else if (h.length === 2) pick = h[0].v === h[1].v || ocr.value[f.key] == null ? h[1] : null;
+    else pick = [...h].sort((a, b) => a.v - b.v)[1];   // median of last 3 → ignores a single misread
+  } else pick = (h.length >= 2 && JSON.stringify(h[h.length - 2].v) === JSON.stringify(v)) || ocr.value[f.key] == null ? h[h.length - 1] : null;
+  if (!pick) return ocr.value[f.key];   // keep the old value and its time
+  ocr.at[f.key] = pick.at; return pick.v;
 }
 async function ocrLoop() {
   while (ocr.running) {
@@ -1715,12 +1733,14 @@ async function ocrLoop() {
     for (const f of activeFields()) {
       const r = settings.regions[f.key];
       if (f.type !== 'num' || !r || !ocr.running) continue;
+      const capAt = performance.now();   // when this frame was grabbed (reading it can take a while)
       const c = cropProcess(r, f.key); if (!c) continue;
       const pv = $('#pv-' + f.key);
       if (pv && $('#tab-capture').classList.contains('active')) { pv.width = c.width; pv.height = c.height; pv.getContext('2d').drawImage(c, 0, 0); }
       let text = '';
       if (!ocr.worker) break;
-      try { text = (await ocr.worker.recognize(c)).data.text; ocr.reads = (ocr.reads || 0) + 1; } catch (e) { console.warn(e); continue; }
+      try { ocr.busy = ocr.worker.recognize(c); text = (await ocr.busy).data.text; ocr.reads = (ocr.reads || 0) + 1; } catch (e) { if (ocr.running) console.warn(e); continue; } finally { ocr.busy = null; }
+      if (!ocr.running) break;   // capture was stopped while this was being read
       const v = parseReading(f, text);
       ocr.raw[f.key] = text.trim();
       const rd = $('#rd-' + f.key); if (rd) rd.textContent = v == null ? `✗ "${text.trim()}"` : (typeof v === 'object' ? `${v.cur}/${v.max}` : v);
@@ -1728,7 +1748,7 @@ async function ocrLoop() {
       if (f.key === 'req' && (!ocr.streakAt || performance.now() - (ocr.lastOk.req || 0) > 5000)) { ocr.streakAt = performance.now(); ocr.rises = 0; if (ocr.ready) log('Requisition was out of sight for a while: waiting for it to tick up before counting purchases again'); ocr.ready = false; }   // HUD (re)appeared
       ocr.lastOk[f.key] = performance.now();
       const prevV = ocr.value[f.key];
-      ocr.value[f.key] = accept(f, v); ocr.at[f.key] = performance.now();
+      ocr.value[f.key] = accept(f, v, capAt);
       if (prevV == null || JSON.stringify(prevV) !== JSON.stringify(ocr.value[f.key])) ocr.changedAt[f.key] = performance.now();
       if (v !== prevV) { (ocr.trace ||= []).push(`${elapsed().toFixed(1)}${f.key === 'req' ? 'r' : 'p'}${v}${v !== ocr.value[f.key] ? '→' + ocr.value[f.key] : ''}`); if (ocr.trace.length > 2000) ocr.trace.splice(0, 500); }
     }
@@ -1755,7 +1775,7 @@ async function ocrLoop() {
         continue;
       }
       // the drop we see is smaller than the price by the income earned between the two reads
-      const spent = diff > 0 ? Math.round(diff + Math.min(60, (ocr.rate[k] || 0) * dt)) : 0;
+      const spent = diff > 0 ? Math.round(diff + (ocr.rate[k] || 0) * Math.min(dt, 6)) : 0;
       const sp = ocr.spike[k];
       if (sp && performance.now() - sp.at < 8000 && Math.abs(spent - sp.rise) <= Math.max(small ? 3 : 15, sp.rise * 0.12)) { ocr.spike[k] = null; log(`🙈 Ignored a misread (${resName(k)} jumped up to ${a} and back)`); continue; }
       if (spent > (k === 'power' ? 200 : small ? 300 : 1400) || (a >= 100 && spent > (small ? 60 : 300) && lostDigit(a, b))) { log(`🙈 Ignored a misread (${resName(k)} ${a} → ${b})`); continue; }   // too big for one purchase, or a digit went missing
