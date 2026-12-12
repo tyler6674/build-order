@@ -210,7 +210,7 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
       </div>
       <div class="field-pick" id="fieldPick"></div>
       <canvas id="calCanvas" width="1280" height="720"></canvas>
-      <p class="muted" style="margin:8px 0 0">Pick a field above, then click-and-drag a tight box around <b>only the digits</b> (e.g. the requisition number at the top of the screen). Boxes are saved automatically and scale with resolution.</p>
+      <p class="muted" style="margin:8px 0 0">Pick a field above, then click-and-drag a tight box around <b>only the digits</b> (e.g. the requisition number at the top of the screen). Boxes are saved automatically and scale with resolution.<br><b>Selection panel:</b> the coach also looks at the panel at the bottom right when you buy something. If the Build Menu was open it was a building; if a squad or a building was selected it wasn't. That stops reinforcements ticking buildings. It uses the dashed box on its own; to check it, select a squad or open the Build Menu and watch its reading on the right. If it says "nothing recognised", pick "Selection panel" above and draw a box over the whole panel (select a squad first: that's when it's tallest).</p>
     </div>
     <div class="coach-side">
       <div class="card">
@@ -261,6 +261,7 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
       <li>Run the game in <b>Windowed</b> or <b>Borderless/Fullscreen-windowed</b> mode. Exclusive fullscreen often shows a black screen to any capture tool.</li>
       <li>Best with two monitors: game on one, this page on the other. With <b>Voice</b> on you can play on one screen and just listen.</li>
       <li>Keyboard shortcuts only work while this page has focus: <code>Space</code>/<code>→</code> next, <code>←</code> back, <code>S</code> start/pause, <code>R</code> reset.</li>
+      <li><b>Selection panel:</b> when you buy something, the coach reads the panel at the bottom right from just before and after. Build Menu open → it was a building. A squad or building selected → it wasn't a building, and with a squad selected a matching drop is taken as reinforcing that squad. The log shows what it saw (🖱). If it can't make the panel out, it goes by Requisition and Power alone.</li>
       <li>Reinforcing: the coach knows what one model costs for each squad you have (e.g. 60 for an Intercessor), so a drop of exactly N models (3 Intercessors = 180) is logged as 🩹 reinforcing and doesn't tick a building. A reinforce that happens to cost the same as the next step can still fool it: use Undo or click the right step in the list.</li>
       <li><b>Prices fill in by themselves.</b> The coach has a Dawn of War IV price list for Space Marines, Orks, Necrons and Adeptus Mechanicus (about 350 items). Write a step like "Train Intercessor Squad" or "Build an Armoury" and the price is looked up from the name, so pasted and imported builds track too. Type a cost in the editor only to override it. Make sure the build's faction is set right.</li>
       <li><b>Necrons</b> only have Dominion, so there's just one box to set. <b>Adeptus Mechanicus</b> units get cheaper as Noosphere rises, and Necron prices drop as you hold Power Nodes; the coach allows for both.</li>
@@ -312,6 +313,7 @@ const ADV = {auto:'Auto (on spend)', time:'At its time', manual:'Manual only'};
 const FIELDS = [
   {key:'req', get label() { return resName('req'); }, type:'num', color:'#f0d070'},
   {key:'power', get label() { return resName('power'); }, type:'num', color:'#7fc4ff'},
+  {key:'panel', label:'Selection panel', type:'panel', color:'#d59cff'},
 ];
 const activeFields = () => FIELDS.filter(f => f.key !== 'power' || usesPower());   // Necrons only have Dominion
 
@@ -1233,6 +1235,7 @@ $('#copyLog').onclick = async () => {
     `Build: ${b?.name} · step ${coach.idx + 1}/${b?.steps.length} · early: [${[...coach.extra].map(k => k + 1)}] · timer ${fmt(elapsed())}`,
     ...['req', 'power'].map(k => `${k}: value=${JSON.stringify(ocr.value[k] ?? null)} raw="${ocr.raw[k] ?? ''}" box=${settings.regions[k] ? 'yes' : 'no'} lastRead=${ocr.lastOk[k] ? ((now - ocr.lastOk[k]) / 1000).toFixed(0) + 's ago' : 'never'} lastChange=${ocr.changedAt[k] ? ((now - ocr.changedAt[k]) / 1000).toFixed(0) + 's ago' : 'never'} income/s=${(ocr.rate[k] ?? 0).toFixed(1)}`),
     `live: req=${reading('req')} power=${reading('power')} · spend threshold ${settings.spendThreshold} · read every ${settings.interval}ms`,
+    `selection panel: ${settings.regions.panel ? 'your box' : 'automatic box'} · reader ${pnl.worker ? 'ready' : 'off'} · last purchase showed: ${panelText(pnl.last)}`,
     '--- log (newest first) ---',
     ...[...document.querySelectorAll('#log div')].map(d => d.textContent),
     '--- readings (time, r=Requisition p=Power, →=value used after smoothing) ---',
@@ -1387,8 +1390,13 @@ function fitsExactly(st, d, live) {   // best fit over every price the item can 
   return best;
 }
 function onSpend(drops) {
-  if (!coach.pend) { coach.pend = {req: 0, power: 0}; coach.pendBase = {}; coach.pendAt = performance.now(); sleep(2500).then(settleSpend); }
+  const first = !coach.pend;
+  if (first) { coach.pend = {req: 0, power: 0}; coach.pendBase = {}; coach.pendAt = performance.now(); }
   for (const k in drops) { coach.pend[k] += drops[k]; if (coach.pendBase[k] == null && ocr.value[k] != null) coach.pendBase[k] = ocr.value[k] + drops[k]; }   // the number before the drop
+  if (first) {
+    const hint = panelHint(drops).catch(e => { console.warn(e); return null; });   // what was selected when you bought it
+    sleep(2500).then(() => Promise.race([hint, sleep(3000).then(() => null)])).then(settleSpend);
+  }
 }
 const lostDigit = (a, b) => { const A = String(a), B = String(b); if (B.length !== A.length - 1) return false; for (let i = 0; i < A.length; i++) if (A.slice(0, i) + A.slice(i + 1) === B) return true; return false; };
 function bounceBack(k, rise) {   // returns true if it explained the jump
@@ -1403,7 +1411,7 @@ function bounceBack(k, rise) {   // returns true if it explained the jump
   }
   return false;
 }
-function settleSpend() {
+function settleSpend(hint) {
   const drops = coach.pend; coach.pend = null; if (!drops) return;
   // a real purchase stays spent; a misread bounces straight back up. Drop the part that didn't stay down.
   const base = coach.pendBase || {}, el = (performance.now() - (coach.pendAt || 0)) / 1000; coach.pendBase = null;
@@ -1416,16 +1424,19 @@ function settleSpend() {
   for (const k of ['req', 'power']) if (!drops[k]) delete drops[k];
   if (!Object.keys(drops).length) return;   // the drop turned out to be a misread
   const desc = Object.entries(drops).map(([k, v]) => `${v} ${k}`).join(' + ');
-  log(`💸 Spent ${desc}`);
+  log(`💸 Spent ${desc}${hint ? ` · 🖱 ${esc(hint.label)}` : ''}`);
   if (!coach.running) { startCoach(); log('Purchase seen while paused: timer resumed'); }
   const b = curBuild(); if (!b) return;
   const open = k => k >= coach.idx && !coach.extra.has(k) && b.steps[k];
   if (!b.steps.some(hasCost)) { coach.lastSpend = {at: performance.now(), drops, idx: coach.idx, extra: new Set(coach.extra)}; return legacySpend(b, drops, desc); }
   // look at the next few paid steps
-  const cands = []; for (let k = coach.idx; k < b.steps.length && cands.length < 5; k++) if (open(k) && hasCost(b.steps[k]) && b.steps[k].advance !== 'manual') cands.push(k);
+  const allowed = k => !(hint?.notBuilt && isBuilt(b.steps[k]));   // no Build Menu on screen: it wasn't a building
+  const cands = []; for (let k = coach.idx; k < b.steps.length && cands.length < 5; k++) if (open(k) && hasCost(b.steps[k]) && b.steps[k].advance !== 'manual' && allowed(k)) cands.push(k);
   const live = {req: reading('req'), power: usesPower() && reading('power'), powerSure: usesPower() && reading('power')};   // Power is being read: something that costs Power can't have been bought if Power didn't drop
   const hits = [];
   let rem = {...drops};
+  let onlyBuilt = false;   // Build Menu open: if a building fits, it was a building
+  if (hint?.build && cands.some(k => isBuilt(b.steps[k]) && fitsExactly(b.steps[k], rem, live))) { onlyBuilt = true; cands.splice(0, cands.length, ...cands.filter(k => isBuilt(b.steps[k]))); }
   // 1) one purchase that matches the drop exactly (closest match wins, earlier steps on a tie)
   let best = null;
   cands.forEach((k, rank) => { const r = fitsExactly(b.steps[k], rem, live); if (!r) return; const e = r.e + rank * 0.05; if (best == null || e < best.e) best = {k, e, f: r.f}; });   // small preference for the step that comes first
@@ -1443,11 +1454,13 @@ function settleSpend() {
   let openE = Infinity; for (const k of cands) { const r = fitsExactly(b.steps[k], rem, live); if (r) openE = Math.min(openE, r.e); }
   if (multi) openE = Math.min(openE, multi.e);
   let again = null;
-  for (let k = 0; k < b.steps.length; k++) if ((k < coach.idx || coach.extra.has(k)) && hasCost(b.steps[k])) { const r = fitsExactly(b.steps[k], rem, live); if (r && (!again || r.e < again.e)) again = {k, e: r.e}; }
+  for (let k = 0; k < b.steps.length; k++) if ((k < coach.idx || coach.extra.has(k)) && hasCost(b.steps[k]) && allowed(k) && (!onlyBuilt || isBuilt(b.steps[k]))) { const r = fitsExactly(b.steps[k], rem, live); if (r && (!again || r.e < again.e)) again = {k, e: r.e}; }
   // reinforcing a squad you own: N models' worth (3 Intercessors = 180) can look like a cheap building (Power Generator 150, Barracks 200)
-  const rf = reinforceFit(rem, live);
+  // reinforcing needs the squad selected: not with the Build Menu open, nor with only a building selected
+  const rf = hint?.build || (hint?.producer && !hint.squads.length) ? null : reinforceFit(rem, live, hint?.squads);
   if (rf) {
     const bk = best ? autoPrice(b.steps[best.k])?.kind : null, bestE = best ? best.e - cands.indexOf(best.k) * 0.05 : Infinity;
+    if (rf.selected && !(best && ['wargear', 'upgrade', 'research'].includes(bk) && bestE < rf.e)) { log(`🩹 ${desc} looks like reinforcing (${esc(rf.label)}), the squad you had selected, list unchanged`); return; }
     const stepE = Math.min(bestE, multi ? multi.e : Infinity);
     const margin = bk === 'unit' || bk === 'commander' ? -0.02 : 0.02;   // a new squad and a squad's worth of reinforcements can cost the same: the squad step wins those
     if ((!best && !multi) || rf.e <= stepE + margin) { log(`🩹 ${desc} looks like reinforcing (${esc(rf.label)}), list unchanged`); return; }
@@ -1469,7 +1482,9 @@ function settleSpend() {
       if ((rem.req || 0) >= c.req * 0.85 && (rem.power || 0) >= c.power * 0.85) { hits.push(k); rem.req = (rem.req || 0) - c.req; rem.power = (rem.power || 0) - c.power; }
       if ((rem.req || 0) < minDrop('req') && (rem.power || 0) < 8) break;
     }
-    if (!hits.length || (rem.req || 0) > minDrop('req') * 3) { const x = extraUnit(drops, live); log(`…${desc} doesn't match anything coming up${x ? ` (looks like an extra <b>${esc(x)}</b>)` : ' (reinforcing or an extra unit?)'}, list unchanged`); return; }   /* money left over that nothing explains: it was something else */
+    if (!hits.length || (rem.req || 0) > minDrop('req') * 3) {
+      if (hint?.notBuilt) { const kb = b.steps.findIndex((st, k) => open(k) && isBuilt(st) && fitsExactly(st, drops, live)); if (kb >= 0) { log(`…${desc} fits <b>${esc(b.steps[kb].text)}</b>, but the Build Menu wasn't open (${esc(hint.label.replace(/, not the Build Menu$/, ''))}), so the list is unchanged`); return; } }
+      const x = hint?.build ? null : extraUnit(drops, live); log(`…${desc} doesn't match anything coming up${x ? ` (looks like an extra <b>${esc(x)}</b>)` : ' (reinforcing or an extra unit?)'}, list unchanged`); return; }   /* money left over that nothing explains: it was something else */
     if (live.power && (rem.power || 0) >= 8) {   /* Power dropped too, but nothing ticked costs it */
       const o = otherBuy(drops, live);
       if (o) { log(`…${desc} looks like <b>${esc(o)}</b>, which isn't coming up yet, so the list is unchanged`); return; }
@@ -1490,18 +1505,21 @@ function ownedUnits() {
   return Object.keys(count).filter(n => tab[n]).map(n => ({name: n, req: tab[n][0], power: tab[n][1], models: tab[n][2] * (kind(n) === 'commander' ? 1 : Math.max(2, count[n]))}));
 }
 // does the drop equal N models of one squad type you own? {e, label} or null
-function reinforceFit(d, live) {
+function reinforceFit(d, live, selected) {
   const R = live.req ? d.req || 0 : 0, P = live.power ? d.power || 0 : null; if (!R) return null;
-  const fs = facCfg().discount ? [1, Math.min(1, coach.discF ?? 1)] : [1];
+  const fs = facCfg().discount ? [1, Math.min(1, coach.discF ?? 1)] : [1], tab = REINFORCE[curBuild()?.faction] || {};
+  const sel = (selected || []).filter(n => tab[n]);   // the squad on screen when you paid: you own it, and only it can be reinforced
+  if (sel.length) sel.forEach(n => coach.owned.add(n));
+  const units = sel.length ? sel.map(n => ({name: n, req: tab[n][0], power: tab[n][1], models: tab[n][2], sel: true})) : ownedUnits();
   let best = null;
-  for (const u of ownedUnits()) {
-    if (u.req < 40 && !(u.power >= 2 && P != null)) continue;   // a few req a model (Boyz, Skitarii): N of them fits almost any number, so only trust it when Power matches too
+  for (const u of units) {
+    if (u.req < 40 && !u.sel && !(u.power >= 2 && P != null)) continue;   // a few req a model (Boyz, Skitarii): N of them fits almost any number, so only trust it when Power matches too
     for (const f of fs) for (let n = 1; n <= u.models; n++) {
     const r = Math.round(n * u.req * f), p = Math.round(n * u.power * f);
     if (Math.abs(R - r) > Math.min(Math.max(4, r * 0.04), u.req * f * 0.3)) continue;
     if (P != null && Math.abs(P - p) > Math.max(2, p * 0.2)) continue;
     const e = Math.abs(R - r) / r + (P != null && p ? Math.abs(P - p) / Math.max(p, 5) : 0);
-    if (!best || e < best.e) best = {e, label: `${n} × ${u.name.replace(/ Squad$/, '')} model${n > 1 ? 's' : ''}, ${r} req${p ? ' + ' + p + ' power' : ''}`};
+    if (!best || e < best.e) best = {e, selected: !!u.sel, label: `${n} × ${u.name.replace(/ Squad$/, '')} model${n > 1 ? 's' : ''}, ${r} req${p ? ' + ' + p + ' power' : ''}`};
     }
   }
   return best;
@@ -1574,6 +1592,7 @@ async function startCapture() {
     calLoop();
     await ensureWorker();
     ocr.running = true; ocr.startedAt = performance.now(); setPill(); log('🎥 Screen capture started');
+    makePanelReader();   // reads the selection panel when you buy something
     ocrLoop();
     if (!settings.regions.req || (usesPower() && !settings.regions.power)) { await sleep(1500); autoDetectLoop(); }
   } catch (err) {
@@ -1583,8 +1602,8 @@ async function startCapture() {
 }
 function stopCapture() {
   ocr.running = false;
-  const ws = [ocr.worker, ocr.nextWorker]; ocr.worker = ocr.nextWorker = null;
-  Promise.resolve(ocr.busy).catch(() => {}).finally(() => { for (const w of ws) w?.terminate().catch(() => {}); });   // free the readers' memory once the read in progress finishes
+  const ws = [ocr.worker, ocr.nextWorker, pnl.worker]; ocr.worker = ocr.nextWorker = pnl.worker = null; pnl.snaps = []; pnl.pool = []; ocr.rawLog = {};
+  Promise.allSettled([ocr.busy, pnl.busy]).finally(() => { for (const w of ws) w?.terminate().catch(() => {}); });   // free the readers' memory once the read in progress finishes
   ocr.stream?.getTracks().forEach(t => t.stop()); ocr.stream = null; video.srcObject = null;
   ocr.value = {}; ocr.hist = {}; ocr.raw = {}; ocr.lastOk = {}; ocr.at = {}; ocr.rate = {}; ocr.changedAt = {}; ocr.spike = {}; ocr.powerProven = false;
   $('#btnCap').disabled = false; $('#btnCapStop').disabled = true; setPill();
@@ -1734,6 +1753,7 @@ async function ocrLoop() {
       const r = settings.regions[f.key];
       if (f.type !== 'num' || !r || !ocr.running) continue;
       const capAt = performance.now();   // when this frame was grabbed (reading it can take a while)
+      snapPanel(capAt);   // the panel too, at every read (just a copy; it's only read when you buy something)
       const c = cropProcess(r, f.key); if (!c) continue;
       const pv = $('#pv-' + f.key);
       if (pv && $('#tab-capture').classList.contains('active')) { pv.width = c.width; pv.height = c.height; pv.getContext('2d').drawImage(c, 0, 0); }
@@ -1745,6 +1765,7 @@ async function ocrLoop() {
       ocr.raw[f.key] = text.trim();
       const rd = $('#rd-' + f.key); if (rd) rd.textContent = v == null ? `✗ "${text.trim()}"` : (typeof v === 'object' ? `${v.cur}/${v.max}` : v);
       if (v == null) continue;
+      const rl = ((ocr.rawLog ||= {})[f.key] ||= []); rl.push({v, at: capAt}); if (rl.length > 10) rl.shift();
       if (f.key === 'req' && (!ocr.streakAt || performance.now() - (ocr.lastOk.req || 0) > 5000)) { ocr.streakAt = performance.now(); ocr.rises = 0; if (ocr.ready) log('Requisition was out of sight for a while: waiting for it to tick up before counting purchases again'); ocr.ready = false; }   // HUD (re)appeared
       ocr.lastOk[f.key] = performance.now();
       const prevV = ocr.value[f.key];
@@ -1752,6 +1773,7 @@ async function ocrLoop() {
       if (prevV == null || JSON.stringify(prevV) !== JSON.stringify(ocr.value[f.key])) ocr.changedAt[f.key] = performance.now();
       if (v !== prevV) { (ocr.trace ||= []).push(`${elapsed().toFixed(1)}${f.key === 'req' ? 'r' : 'p'}${v}${v !== ocr.value[f.key] ? '→' + ocr.value[f.key] : ''}`); if (ocr.trace.length > 2000) ocr.trace.splice(0, 500); }
     }
+    panelPreview();
     // auto-start timer when the game's resource bar shows up
     if (!ocr.ready && ocr.value.req != null && ((ocr.rises || 0) >= 1 || (performance.now() - (ocr.streakAt || 1e15) > 12000 && (!settings.regions.power || performance.now() - (ocr.lastOk.power || 0) < 3000)))) { ocr.ready = true; log(`Requisition is ticking up (${ocr.value.req}): counting purchases from now`); }
     if (settings.autoStart && !coach.running && !ocr.autoStarted && coach.acc === 0 && ocr.ready) {
@@ -1786,14 +1808,127 @@ async function ocrLoop() {
   }
 }
 
+/* ---- selection panel (bottom right) ----
+   It shows what you have selected: the Build Menu, a building's Production, or a squad.
+   The last few seconds of it are kept (a cheap copy per read); when a purchase shows up, the frames from just
+   before and just after it are read, so the coach knows if it was a building (Build Menu open) or not. */
+let PANEL_MAXSCALE = 3;
+const PANEL_AUTO = {x: 0.72, y: 0.42, w: 0.28, h: 0.58};   // used until you draw your own box
+const panelRegion = () => settings.regions.panel || PANEL_AUTO;
+const BUILT = new Set(['building', 'economy', 'defence']);   // things placed from the Build Menu
+const isBuilt = st => BUILT.has(autoPrice(st)?.kind);
+const MAY_BUILD = /gretchin|grot|scarab|servitor|tech.?priest|enginseer|techmarine|\bmek\b/i;   // might be builders: seeing their panel doesn't rule out a building
+const pnl = {worker: null, making: false, reads: 0, snaps: [], pool: [], last: null, previewAt: 0, previewing: false};
+async function newPanelReader() { const w = await Tesseract.createWorker('eng'); await w.setParameters({tessedit_pageseg_mode: '11'}); return w; }
+async function makePanelReader() {
+  if (pnl.worker || pnl.making || !window.Tesseract) return;
+  pnl.making = true;
+  try { pnl.worker = await newPanelReader(); pnl.reads = 0; } catch (e) { console.warn(e); } finally { pnl.making = false; }
+}
+function snapPanel(at) {
+  const vw = video.videoWidth, vh = video.videoHeight; if (!vw || !pnl.worker) return;
+  const r = panelRegion(), w = Math.max(1, Math.round(r.w * vw)), h = Math.max(1, Math.round(r.h * vh));
+  const c = pnl.pool.pop() || document.createElement('canvas');
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  c.getContext('2d').drawImage(video, Math.round(r.x * vw), Math.round(r.y * vh), w, h, 0, 0, w, h);
+  pnl.snaps.push({at, c});
+  while (pnl.snaps.length > 16) pnl.pool.push(pnl.snaps.shift().c);
+}
+function copyCanvas(src) { const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); return c; }
+function panelImage(src) {   // light text (white, cream, gold) → black on white, enlarged for the reader
+  const s = Math.max(0.5, Math.min(PANEL_MAXSCALE, 1250 / src.height, 1600 / src.width));
+  const c = document.createElement('canvas'), g = c.getContext('2d', {willReadFrequently: true});
+  c.width = Math.round(src.width * s); c.height = Math.round(src.height * s);
+  g.imageSmoothingEnabled = true; g.drawImage(src, 0, 0, c.width, c.height);
+  const img = g.getImageData(0, 0, c.width, c.height), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const R = d[i], G = d[i + 1], B = d[i + 2], mx = Math.max(R, G, B), mn = Math.min(R, G, B);
+    d[i] = d[i + 1] = d[i + 2] = mx > 150 && (mx - mn < 60 || (R > 170 && G > 130 && B < G - 30)) ? 0 : 255;
+  }
+  g.putImageData(img, 0, 0); return c;
+}
+async function readPanel(src) {
+  const w = pnl.worker; if (!w) return {text: '', img: null};
+  if (++pnl.reads > 300 && !pnl.making) {   // swap in a fresh reader now and then (its memory only grows)
+    pnl.making = true;
+    newPanelReader().then(n => { const old = pnl.worker; pnl.worker = n; pnl.reads = 0; setTimeout(() => old?.terminate().catch(() => {}), 5000); }, e => console.warn(e)).finally(() => pnl.making = false);
+  }
+  const img = panelImage(src);
+  try { pnl.busy = w.recognize(img); return {text: (await pnl.busy).data.text || '', img}; } catch (e) { if (ocr.running) console.warn(e); return {text: '', img}; } finally { pnl.busy = null; }
+}
+function lev(a, b) {
+  let p = Array.from({length: b.length + 1}, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) { const q = [i]; for (let j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = q; }
+  return p[b.length];
+}
+function nearIn(line, name) {   // fewest typos between the name and any run of words in the line
+  const lw = line.split(' '), n = name.split(' ').length; let best = Infinity;
+  for (let i = 0; i + n <= lw.length; i++) best = Math.min(best, lev(lw.slice(i, i + n).join(' '), name));
+  return best;
+}
+// what the panel shows: {kind: 'build'|'producer'|'squad', name, label} or null when nothing is recognised
+function panelInfo(text, fac) {
+  const lines = String(text || '').split('\n').map(normWords).filter(l => l.length >= 4);
+  const has = w => lines.some(l => nearIn(l, w) <= Math.floor(w.length * 0.2));
+  if (has('build menu')) return {kind: 'build', label: 'Build Menu'};
+  let best = null;
+  for (const it of PRICES[fac] || []) {
+    if (!(it.kind === 'unit' || it.kind === 'commander' || BUILT.has(it.kind))) continue;
+    const main = normWords(it.name);
+    for (const k of it.keys) {
+      if (k.length < 6 || (k !== main && !(k.includes(' ') && k.length >= 8))) continue;   // the item's name, or a long alias (single words turn up in descriptions)
+      for (const l of lines) { const r = nearIn(l, k) / k.length; if (r <= 0.15 && (!best || r < best.r || (r === best.r && k.length > best.len))) best = {r, len: k.length, it}; }
+    }
+  }
+  const prod = has('production');
+  if (best && !prod && (best.it.kind === 'unit' || best.it.kind === 'commander')) return MAY_BUILD.test(best.it.name) ? null : {kind: 'squad', name: best.it.name, label: best.it.name};
+  if (prod || best) return {kind: 'producer', name: best?.it.name, label: best ? best.it.name : 'Production'};
+  if (lines.some(l => l.split(' ').length <= 4 && /\b(infantry|vehicle|walker|cavalry|monster|bikes?)\b/.test(l))) return {kind: 'squad', label: 'a squad'};
+  return null;
+}
+const panelText = x => !x ? 'nothing recognised' : x.kind === 'build' ? '🏗 Build Menu' : x.kind === 'squad' ? '🪖 ' + x.label : '🏛 ' + x.label;
+function fingerprint(c) { const t = document.createElement('canvas'); t.width = t.height = 20; const g = t.getContext('2d', {willReadFrequently: true}); g.drawImage(c, 0, 0, 20, 20); const d = g.getImageData(0, 0, 20, 20).data, o = []; for (let i = 0; i < d.length; i += 4) o.push(d[i] + d[i + 1] + d[i + 2]); return o; }
+const sameFp = (a, b) => a && b && a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length < 12;
+// read the panel around the moment of a purchase → {build} | {notBuilt, squads, producer} | null
+async function panelHint(drops) {
+  if (!pnl.worker || !pnl.snaps.length) return null;
+  const k = drops.req ? 'req' : 'power', L = (ocr.rawLog || {})[k] || [], thr = (ocr.value[k] ?? 0) + (drops[k] || 0) / 2;
+  let i = L.length - 1; while (i > 0 && L[i - 1].v < thr) i--;   // L[i] = first read after the purchase, L[i-1] = last one before
+  const after = L[i]?.at ?? performance.now(), before = L[i - 1]?.at ?? after - 700;
+  const picks = pnl.snaps.filter(s => s.at >= before - 1000 && s.at <= after + 400).map(s => ({at: s.at, c: copyCanvas(s.c)}));   // copy now: the snapshots get reused
+  picks.sort((a, b) => Math.abs(a.at - before) - Math.abs(b.at - before));   // the moment just before buying matters most
+  const fac = curBuild()?.faction, seen = [];
+  for (const p of picks) {
+    const fp = fingerprint(p.c), same = seen.find(x => sameFp(x.fp, fp));
+    seen.push({fp, info: same ? same.info : panelInfo((await readPanel(p.c)).text, fac)});
+  }
+  const infos = seen.map(x => x.info);
+  pnl.last = infos[0] || null;
+  if (!infos.length) return null;
+  if (infos.some(x => x?.kind === 'build')) return {build: true, label: 'Build Menu open'};
+  if (infos.some(x => !x)) return null;   // a frame it couldn't make out might have been the Build Menu
+  const squads = [...new Set(infos.filter(x => x.kind === 'squad' && x.name).map(x => x.name))];
+  return {notBuilt: true, squads, producer: infos.some(x => x.kind === 'producer'), label: [...new Set(infos.map(x => x.label))].join(' / ') + ' selected, not the Build Menu'};
+}
+function panelPreview() {   // on Live Screen Setup: read the panel every few seconds so you can see it working
+  if (!pnl.worker || pnl.previewing || !pnl.snaps.length || !$('#tab-capture').classList.contains('active') || performance.now() - pnl.previewAt < 2500) return;
+  pnl.previewAt = performance.now(); pnl.previewing = true;
+  const c = copyCanvas(pnl.snaps[pnl.snaps.length - 1].c);
+  readPanel(c).then(({text, img}) => {
+    const info = panelInfo(text, curBuild()?.faction), rd = $('#rd-panel'), pv = $('#pv-panel');
+    if (rd) rd.textContent = panelText(info);
+    if (pv && img) { const s = Math.min(1, 220 / img.width); pv.width = Math.round(img.width * s); pv.height = Math.round(img.height * s); pv.getContext('2d').drawImage(img, 0, 0, pv.width, pv.height); }
+  }).finally(() => pnl.previewing = false);
+}
+
 /* calibration canvas */
 let selField = 'req', drag = null;
 const cal = $('#calCanvas'), cctx = cal.getContext('2d');
 function renderCapture() {
   if (!usesPower() && selField === 'power') selField = 'req';
-  $('#fieldPick').innerHTML = activeFields().map(f => `<button class="btn sm ${f.key === selField ? 'sel' : ''}" data-f="${f.key}" style="border-color:${f.color}">${settings.regions[f.key] ? '✓' : '○'} ${esc(f.label)}</button>`).join('') +
+  $('#fieldPick').innerHTML = activeFields().map(f => `<button class="btn sm ${f.key === selField ? 'sel' : ''}" data-f="${f.key}" style="border-color:${f.color}">${settings.regions[f.key] ? '✓' : f.key === 'panel' ? '⚙' : '○'} ${esc(f.label)}</button>`).join('') +
     `<button class="btn sm danger" id="clearRegion">Clear selected box</button>`;
-  $('#pvList').innerHTML = activeFields().map(f => `<div class="pv"><div><div style="color:${f.color};font-weight:600">${esc(f.label)}</div><div class="rd" id="rd-${f.key}">${settings.regions[f.key] ? '…' : '<span class="muted" style="font-size:12px">no box</span>'}</div></div><canvas id="pv-${f.key}" width="10" height="10"></canvas></div>`).join('');
+  $('#pvList').innerHTML = activeFields().map(f => `<div class="pv"><div><div style="color:${f.color};font-weight:600">${esc(f.label)}</div><div class="rd" id="rd-${f.key}">${settings.regions[f.key] || f.key === 'panel' ? '…' : '<span class="muted" style="font-size:12px">no box</span>'}</div></div><canvas id="pv-${f.key}" width="10" height="10"></canvas></div>`).join('');
   $('#sInvert').value = settings.invert ? '1' : '0';
   $('#sThresh').innerHTML = '<option value="auto">Auto</option>' + [60, 80, 100, 120, 140, 160, 180, 200].map(v => `<option>${v}</option>`).join('');
   $('#sThresh').value = String(settings.threshold);
@@ -1825,12 +1960,13 @@ function drawCal() {
   if ($('#calFreeze').checked && !drawCal.frozen && video.videoWidth) drawCal.frozen = cctx.getImageData(0, 0, cal.width, cal.height);
   const lw = Math.max(2, cal.width / 500);
   for (const f of activeFields()) {
-    const r = drag && drag.key === f.key ? drag.rect : settings.regions[f.key];
+    const auto = f.key === 'panel' && !settings.regions.panel && !(drag && drag.key === 'panel');
+    const r = drag && drag.key === f.key ? drag.rect : auto ? PANEL_AUTO : settings.regions[f.key];
     if (!r) continue;
-    cctx.strokeStyle = f.color; cctx.lineWidth = lw * (f.key === selField ? 1.6 : 1);
-    cctx.strokeRect(r.x * cal.width, r.y * cal.height, r.w * cal.width, r.h * cal.height);
+    cctx.strokeStyle = f.color; cctx.lineWidth = lw * (f.key === selField ? 1.6 : 1); cctx.setLineDash(auto ? [lw * 6, lw * 4] : []);
+    cctx.strokeRect(r.x * cal.width, r.y * cal.height, r.w * cal.width, r.h * cal.height); cctx.setLineDash([]);
     cctx.fillStyle = f.color; cctx.font = `bold ${Math.round(lw * 8)}px Segoe UI`;
-    cctx.fillText(f.label, r.x * cal.width, Math.max(lw * 8, r.y * cal.height - lw * 2));
+    cctx.fillText(f.label + (auto ? ' (automatic)' : ''), r.x * cal.width, Math.max(lw * 8, r.y * cal.height - lw * 2));
   }
 }
 async function calLoop() {
