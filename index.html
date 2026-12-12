@@ -210,7 +210,7 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
       </div>
       <div class="field-pick" id="fieldPick"></div>
       <canvas id="calCanvas" width="1280" height="720"></canvas>
-      <p class="muted" style="margin:8px 0 0">Pick a field above, then click-and-drag a tight box around <b>only the digits</b> (e.g. the requisition number at the top of the screen). Boxes are saved automatically and scale with resolution.<br><b>Game messages (optional, recommended):</b> draw a tall box over the game's message list at the top-left, under the objective (where "Unit Ready / Intercessor Squad" and "Build a Sanctum" appear). Start it just right of the round icons and make it tall enough for 4–5 messages. "Unit Ready" and finished-upgrade messages tick steps; when the game still suggests something the coach ticked over 2 minutes ago, that tick is taken back. The game doesn't announce buildings, so those are still matched on Requisition/Power.</p>
+      <p class="muted" style="margin:8px 0 0">Pick a field above, then click-and-drag a tight box around <b>only the digits</b> (e.g. the requisition number at the top of the screen). Boxes are saved automatically and scale with resolution.</p>
     </div>
     <div class="coach-side">
       <div class="card">
@@ -264,7 +264,6 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
       <li>Reinforcing: the coach knows what one model costs for each squad you have (e.g. 60 for an Intercessor), so a drop of exactly N models (3 Intercessors = 180) is logged as 🩹 reinforcing and doesn't tick a building. A reinforce that happens to cost the same as the next step can still fool it: use Undo or click the right step in the list.</li>
       <li><b>Prices fill in by themselves.</b> The coach has a Dawn of War IV price list for Space Marines, Orks, Necrons and Adeptus Mechanicus (about 350 items). Write a step like "Train Intercessor Squad" or "Build an Armoury" and the price is looked up from the name, so pasted and imported builds track too. Type a cost in the editor only to override it. Make sure the build's faction is set right.</li>
       <li><b>Necrons</b> only have Dominion, so there's just one box to set. <b>Adeptus Mechanicus</b> units get cheaper as Noosphere rises, and Necron prices drop as you hold Power Nodes; the coach allows for both.</li>
-      <li><b>Game messages box</b> (Live Screen Setup → "Game messages"): draw a tall box over the message list under the objective at the top-left, just right of the icons. "Unit Ready / Intercessor Squad" and finished upgrades tick steps (other messages like "Unit Attacked" are ignored). If the game is still suggesting something (e.g. "Build a Sanctum") two minutes after the coach ticked it, the tick is taken back. Buildings aren't announced by the game, so they're still matched on Requisition/Power. Everything it reads is written in the event log.</li>
       <li><b>Wrong tick?</b> Press <b>↩ Undo</b> in the green bar that appears for 20 seconds after each automatic tick.</li>
       <li><b>Steps that cost nothing</b> (picking your commander, "capture resources") count as done as soon as you buy something after them. If the reader missed a purchase (for example one made before you started capture), it's counted as done once you've bought two things after it.</li>
       <li><b>Misreads:</b> if the reader briefly misreads a number, the coach ignores it, and if a number jumps straight back up after a tick, that tick is undone. Draw the Power box yourself for the best accuracy: then a step that costs Power only ticks when Power actually drops.</li>
@@ -313,7 +312,6 @@ const ADV = {auto:'Auto (on spend)', time:'At its time', manual:'Manual only'};
 const FIELDS = [
   {key:'req', get label() { return resName('req'); }, type:'num', color:'#f0d070'},
   {key:'power', get label() { return resName('power'); }, type:'num', color:'#7fc4ff'},
-  {key:'msg', label:'Game messages (optional)', type:'text', color:'#c9a0ff'},
 ];
 const activeFields = () => FIELDS.filter(f => f.key !== 'power' || usesPower());   // Necrons only have Dominion
 
@@ -1112,6 +1110,7 @@ const DEFAULTS = {regions:{}, invert:true, threshold:'auto', scale:3, interval:6
 let customBuilds = load(LS.builds, []);
 let settings = Object.assign(structuredClone(DEFAULTS), load(LS.settings, {}));
 if (settings.spendThreshold === 30) settings.spendThreshold = 20;   // old default
+if (settings.regions && settings.regions.msg) delete settings.regions.msg;   // the game-messages box was removed
 delete settings.regions.squad; delete settings.regions.vehicle;      // caps came from the original game; DoW IV has none
 settings.manual ||= {};                                               // boxes the player drew themselves (auto-find never moves these)
 const saveSettings = () => store(LS.settings, settings);
@@ -1215,7 +1214,7 @@ function startCoach() {
 }
 function pauseCoach() { if (!coach.running) return; coach.acc = elapsed(); coach.running = false; $('#btnStart').textContent = '▶ Resume'; log('Timer paused'); }
 function resetCoach(silent) {
-  coach.running = false; coach.acc = 0; coach.idx = 0; coach.extra.clear(); coach.tickedAt.clear(); coach.lastSpend = null; coach.affordSaid = false; ocr.autoStarted = false; coach.discF = 1; msgr.done = {}; coach.owned.clear();
+  coach.running = false; coach.acc = 0; coach.idx = 0; coach.extra.clear(); coach.tickedAt.clear(); coach.lastSpend = null; coach.affordSaid = false; ocr.autoStarted = false; coach.discF = 1; coach.owned.clear();
   $('#btnStart').textContent = '▶ Start'; renderCoach(); if (!silent) log('Reset');
 }
 $('#btnStart').onclick = () => coach.running ? pauseCoach() : startCoach();
@@ -1234,7 +1233,6 @@ $('#copyLog').onclick = async () => {
     `Build: ${b?.name} · step ${coach.idx + 1}/${b?.steps.length} · early: [${[...coach.extra].map(k => k + 1)}] · timer ${fmt(elapsed())}`,
     ...['req', 'power'].map(k => `${k}: value=${JSON.stringify(ocr.value[k] ?? null)} raw="${ocr.raw[k] ?? ''}" box=${settings.regions[k] ? 'yes' : 'no'} lastRead=${ocr.lastOk[k] ? ((now - ocr.lastOk[k]) / 1000).toFixed(0) + 's ago' : 'never'} lastChange=${ocr.changedAt[k] ? ((now - ocr.changedAt[k]) / 1000).toFixed(0) + 's ago' : 'never'} income/s=${(ocr.rate[k] ?? 0).toFixed(1)}`),
     `live: req=${reading('req')} power=${reading('power')} · spend threshold ${settings.spendThreshold} · read every ${settings.interval}ms`,
-    `game messages box: ${settings.regions.msg ? 'yes' : 'no'}${msgr.lastText ? ' · last read: "' + msgr.lastText + '"' : ''}`,
     '--- log (newest first) ---',
     ...[...document.querySelectorAll('#log div')].map(d => d.textContent),
     '--- readings (time, r=Requisition p=Power, →=value used after smoothing) ---',
@@ -1576,7 +1574,7 @@ async function startCapture() {
     calLoop();
     await ensureWorker();
     ocr.running = true; ocr.startedAt = performance.now(); setPill(); log('🎥 Screen capture started');
-    ocrLoop(); msgLoop();
+    ocrLoop();
     if (!settings.regions.req || (usesPower() && !settings.regions.power)) { await sleep(1500); autoDetectLoop(); }
   } catch (err) {
     if (err?.name !== 'NotAllowedError') alert('Could not start capture: ' + (err?.message || err));
@@ -1585,8 +1583,8 @@ async function startCapture() {
 }
 function stopCapture() {
   ocr.running = false;
-  for (const w of [ocr.worker, ocr.nextWorker, msgr.worker, msgr.next]) w?.terminate().catch(() => {});   // free the readers' memory
-  ocr.worker = ocr.nextWorker = msgr.worker = msgr.next = null;
+  for (const w of [ocr.worker, ocr.nextWorker]) w?.terminate().catch(() => {});   // free the readers' memory
+  ocr.worker = ocr.nextWorker = null;
   ocr.stream?.getTracks().forEach(t => t.stop()); ocr.stream = null; video.srcObject = null;
   ocr.value = {}; ocr.hist = {}; ocr.raw = {}; ocr.lastOk = {}; ocr.at = {}; ocr.rate = {}; ocr.changedAt = {}; ocr.spike = {}; ocr.powerProven = false;
   $('#btnCap').disabled = false; $('#btnCapStop').disabled = true; setPill();
@@ -1640,7 +1638,6 @@ function cropProcess(r, key) {
   const img = wctx.getImageData(0, 0, W, H), d = img.data, lum = new Uint8Array(W * H), histo = new Array(256).fill(0);
   for (let p = 0, q = 0; p < d.length; p += 4, q++) { const l = (d[p] * .299 + d[p + 1] * .587 + d[p + 2] * .114) | 0; lum[q] = l; if (q % W < BW) histo[l]++; }   // threshold from the box only
   const th = settings.threshold === 'auto' ? otsu(histo, BW * H) : +settings.threshold;
-  const words = key === 'msg' && settings.invert;   // the message list sits on the battlefield: keep only text colours (white, grey, yellow, green), drop brown/red ground
   // your Requisition/Power numbers are white; icons, income "+530" (green) and upkeep "(256)" (red) are coloured: drop strongly coloured ink,
   // unless almost nothing in the box is white (a faction whose numbers are coloured)
   let whiteOnly = false;
@@ -1651,7 +1648,6 @@ function cropProcess(r, key) {
   }
   for (let q = 0, p = 0; q < lum.length; q++, p += 4) {
     let isText = settings.invert ? lum[q] > th : lum[q] < th;
-    if (words && isText) { const R = d[p], G = d[p + 1], B = d[p + 2], sat = Math.max(R, G, B) - Math.min(R, G, B); isText = sat < 55 || (R > 150 && G > 120 && B < G - 40) || (G > 150 && G > R + 30 && G > B + 30); }
     if (whiteOnly && isText) isText = greyish(d[p], d[p + 1], d[p + 2]);
     const v = isText ? 0 : 255; d[p] = d[p + 1] = d[p + 2] = v; d[p + 3] = 255;
   }
@@ -1767,141 +1763,6 @@ async function ocrLoop() {
     }
     if (Object.keys(drops).length) onSpend(drops);
     await sleep(Math.max(60, settings.interval - (performance.now() - t0)));
-  }
-}
-
-/* ---- game messages (optional box) ----
-   Reads the game's own text, e.g. the hint panel under the objective ("Build a Sanctum — Build to produce the Chapter elite").
-   · The game suggesting something = you don't have it yet: if the coach ticked it more than 2 minutes ago, the tick is taken back.
-   · A message saying something is built / ready / complete ticks that step.
-   Everything it reads goes into the event log. */
-const msgr = {worker: null, next: null, making: false, reads: 0, lastText: '', recent: [], done: {}};
-async function makeMsgReader() { const w = await Tesseract.createWorker('eng'); await w.setParameters({tessedit_pageseg_mode: '6'}); return w; }
-const wordSet = t => new Set(normWords(t).split(' ').filter(w => w.length > 2));
-const similar = (a, b) => { let n = 0; for (const w of a) if (b.has(w)) n++; return n / Math.max(1, a.size + b.size - n) >= 0.6; };
-const MSG_HINT = /^\W*(build|train|recruit|research|produce|construct|upgrade|purchase|equip|deploy|capture|secure|unlock|get)\s+(a|an|the|your|more|another|some|to|new)\b/i;
-const MSG_DONE = /\b(complete|completed|finished|constructed|built|ready|trained|recruited|researched|unlocked|arrived|deployed|acquired|equipped)\b/i;
-function stepSubject(st) {   // the thing a step buys, as words to look for in the game's messages
-  const p = priceFor(st.text, curBuild()?.faction);
-  if (p) return {name: p.name, keys: p.keys.filter(k => k.length >= 4)};
-  const w = normWords(st.text.replace(/\([^)]*\)/g, ' ')).replace(/^(build|train|recruit|produce|research|equip|purchase|deploy|upgrade|secure|get|construct)( (a|an|the|your|another|second|third|more|one|two|\d+))* /, '')
-    .split(/ (at|from|in|on|near|for|to) /)[0].replace(/ ?\d+$/, '').trim();
-  return w.length >= 4 ? {name: w, keys: [w]} : null;
-}
-const mentions = (text, st) => { const sj = stepSubject(st); if (!sj) return null; const t = ' ' + normWords(text) + ' '; return sj.keys.some(k => t.includes(' ' + k + ' ')) ? sj.name : null; };
-async function msgLoop() {
-  while (ocr.running) {
-    const t0 = performance.now(), r = settings.regions.msg;
-    if (r && video.videoWidth && window.Tesseract) {
-      if (msgr.next) { const old = msgr.worker; msgr.worker = msgr.next; msgr.next = null; msgr.reads = 0; old?.terminate().catch(() => {}); }
-      else if (msgr.reads > 500 && !msgr.making) { msgr.making = true; makeMsgReader().then(w => msgr.next = w, e => console.warn(e)).finally(() => msgr.making = false); }
-      if (!msgr.worker && !msgr.making) { msgr.making = true; try { msgr.worker = await makeMsgReader(); } catch (e) { console.warn(e); } msgr.making = false; }
-      const c = msgr.worker && cropProcess(r, 'msg');
-      if (c) {
-        const pv = $('#pv-msg'); if (pv && $('#tab-capture').classList.contains('active')) { pv.width = c.width; pv.height = c.height; pv.getContext('2d').drawImage(c, 0, 0); }
-        try { const text = (await msgr.worker.recognize(c)).data.text || ''; msgr.reads++; onGameMessage(text); } catch (e) { console.warn(e); }
-      }
-    }
-    await sleep(Math.max(300, 1200 - (performance.now() - t0)));
-  }
-}
-// fix OCR slips ("Intercessar" → "intercessor", "Readv" → "ready") against the words the game can actually show
-const TITLE_WORDS = 'unit ready attacked attack upgrade upgraded complete completed research researched wargear purchased acquired unlocked available stratagem stratagems build construction finished recruited trained equipped'.split(' ');
-const vocabCache = {};
-function vocabFor(fac) {
-  const b = curBuild(), key = fac + '|' + (b?.id || '');
-  if (!vocabCache[key]) { const v = new Set(TITLE_WORDS); for (const it of PRICES[fac] || []) for (const k of it.keys) for (const w of k.split(' ')) v.add(w); for (const st of b?.steps || []) for (const w of normWords(st.text).split(' ')) v.add(w); vocabCache[key] = [...v].filter(w => w.length >= 3); }
-  return vocabCache[key];
-}
-function editDist(a, b, max) {
-  if (Math.abs(a.length - b.length) > max) return max + 1;
-  let prev = Array.from({length: b.length + 1}, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const cur = [i]; let best = i;
-    for (let j = 1; j <= b.length; j++) { cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); best = Math.min(best, cur[j]); }
-    if (best > max) return max + 1; prev = cur;
-  }
-  return prev[b.length];
-}
-function fixWords(text, fac) {
-  const vocab = vocabFor(fac), set = new Set(vocab);
-  return normWords(text).split(' ').map(w => {
-    if (w.length < 4 || set.has(w) || /^\d+$/.test(w)) return w;
-    const max = w.length >= 8 ? 2 : 1; let best = null, bd = max + 1;
-    for (const v of vocab) { const d = editDist(w, v, max); if (d < bd) { bd = d; best = v; } }
-    return best ?? w;
-  }).join(' ');
-}
-
-/* The game's notification list (top-left, under the objective) is a stack of two-line messages:
-   a title ("Unit Ready", "Unit Attacked", "Stratagems Available", "Build a Sanctum") and what it's about ("Intercessor Squad").
-   Units and upgrades are announced when they finish; buildings aren't announced at all. */
-const NOTE_DONE = /\b(ready|complete|completed|finished|purchased|acquired|unlocked|researched|trained|recruited|equipped|arrived|upgraded|deployed)\b/i;
-const NOTE_BAD = /\b(attack|attacked|attacking|lost|destroyed|killed|dead|died|under|available|needed|required|insufficient|cannot|low|retreat\w*|captured|neutrali[sz]ed|spotted|detected)\b/i;
-const titleLike = l => NOTE_DONE.test(l) || NOTE_BAD.test(l) || MSG_HINT.test(l) || /^\W*(unit|upgrade|research|wargear|stratagem|construction|building|objective)s?\b/i.test(l);
-function splitNotes(lines) {
-  const fac = curBuild()?.faction, notes = [];
-  lines = lines.map(l => fixWords(l, fac)).filter(l => l.replace(/[^a-z]/g, '').length >= 3);
-  for (let i = 0; i < lines.length; i++) {
-    if (titleLike(lines[i]) && lines[i + 1] && !titleLike(lines[i + 1])) { notes.push({title: lines[i], sub: lines[i + 1]}); i++; }
-    else notes.push({title: lines[i], sub: ''});
-  }
-  return notes.map(n => {
-    const kind = NOTE_BAD.test(n.title) ? 'other' : MSG_HINT.test(n.title) ? 'hint' : NOTE_DONE.test(n.title) ? 'done' : 'other';
-    const subject = kind === 'hint' ? n.title : n.sub || n.title.replace(NOTE_DONE, ' ').replace(/\b(unit|upgrade|research|wargear|construction|building)s?\b/gi, ' ');
-    const text = n.sub ? `${n.title} / ${n.sub}` : n.title;
-    return {...n, kind, subject, text, item: priceFor(subject, fac)?.name || '', ws: wordSet(text)};
-  });
-}
-// the same notification read twice (it stays up for a few seconds and reads a little differently each time)?
-const sameNote = (a, b) => a.kind === b.kind && (a.item && b.item ? a.item === b.item : similar(a.ws, b.ws));
-// which steps is it about? Both sides go through the price list, so "Assault Intercessor Squad" ≠ "Intercessor squad"
-function stepsAbout(note, b) {
-  const ks = [];
-  b.steps.forEach((st, k) => {
-    if (!hasCost(st)) return;
-    if (note.item) { if (priceFor(st.text, b.faction)?.name === note.item) ks.push(k); }
-    else if (mentions(note.subject, st)) ks.push(k);
-  });
-  return ks;
-}
-function checkHint(n, now) {   // the game is suggesting it, so you don't have it yet
-  const b = curBuild(); if (!b) return;
-  for (const k of stepsAbout(n, b)) {
-    const t = coach.tickedAt.get(k);
-    if ((k < coach.idx || coach.extra.has(k)) && t && t.how !== 'msg' && now - t.at > 120000) untick(k, `the game still suggests it ("${n.text.slice(0, 60)}")`);
-  }
-}
-function noteDone(n, now) {   // one message = one thing finished; only tick if more have finished than the coach has ticked
-  const b = curBuild(); if (!b || !b.steps.some(hasCost)) return;
-  const ks = stepsAbout(n, b); if (!ks.length) return;
-  const name = n.item || normWords(n.subject), isDone = k => k < coach.idx || coach.extra.has(k);
-  msgr.done[name] = (msgr.done[name] || 0) + 1;
-  if (n.item) coach.owned.add(n.item);
-  const k = ks.find(k => !isDone(k));
-  if (k == null || msgr.done[name] <= ks.filter(isDone).length) return;
-  const snap = {at: now, drops: {}, idx: coach.idx, extra: new Set(coach.extra), label: `${b.steps[k].text} (the game said so)`};
-  tickStep(k, `the game says "${n.text.slice(0, 60)}"`, 'msg'); catchUp(b, 'the game message');
-  coach.lastSpend = snap;
-}
-function onGameMessage(raw) {
-  const lines = raw.split('\n').map(l => l.replace(/[|_~=®©»«]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(l => l.replace(/[^a-z]/gi, '').length >= 3);
-  const text = lines.join(' / ');
-  const rd = $('#rd-msg'); if (rd) rd.textContent = text ? `"${text}"` : '(no text)';
-  if (text.replace(/[^a-z]/gi, '').length < 6) return;
-  msgr.lastText = text;
-  const now = performance.now(), groups = [];
-  for (const n of splitNotes(lines)) { if (n.text.replace(/[^a-z]/g, '').length < 6) continue; /* scraps of the background */ const g = groups.find(g => sameNote(g.n, n)); if (g) g.count++; else groups.push({n, count: 1}); }
-  msgr.recent = msgr.recent.filter(v => now - v.at < 12000);   // not read for 12 s = it has left the screen (a shorter gap may just be a bad read)
-  for (const g of groups) {
-    let v = msgr.recent.find(v => sameNote(v.n, g.n)), fresh = g.count;
-    if (v) { fresh = Math.max(0, g.count - v.count); v.count = Math.max(v.count, g.count); v.at = now; if (!v.n.item && g.n.item) v.n = g.n; }
-    else { v = {n: g.n, count: g.count, at: now, checked: now}; msgr.recent.push(v); }
-    if (g.n.kind === 'hint' && now - v.checked > 10000) { v.checked = now; checkHint(g.n, now); }   // hint still up: check again
-    if (!fresh) continue;
-    log(`💬 Game: "${esc(g.n.text)}"`);
-    if (g.n.kind === 'hint') checkHint(g.n, now);
-    else if (g.n.kind === 'done') for (let i = 0; i < fresh; i++) noteDone(g.n, now);
   }
 }
 
