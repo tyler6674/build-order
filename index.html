@@ -777,7 +777,7 @@ STRATEGY: Keep Intercessors spread out and preserve veteran squads. Use Bladegua
     ACT(null,'Select Chaplain Ezrael as commander','Early game: do this in the lobby, before the match starts.'),
     ACT(null,'Infiltrators: capture resources','Early game: send your starting Infiltrators out right away.'),
     S(null,'Train 1 more Infiltrator squad','Early game',{req:350}),
-    BLD(null,'Secure a Power Node and build a Power Generator','Early game',{cat:'economy',req:150}),
+    BLD(null,'Build a Power Generator','Early game: on a Power Node.',{cat:'economy',req:150}),
     BLD(null,'Build Chapel Barracks','Early game',{req:200}),
     RES(null,'Research Enhanced Physiology','Early game: top priority. Research only takes time (Chapel Barracks).'),
     S(null,'Train Intercessor squad #1','Early game',{req:400}),
@@ -1105,6 +1105,16 @@ SOURCE: https://www.noobfeed.com/articles/warhammer-40k-dawn-of-war-4-adeptus-me
     BLD('1:20','Power Generator','',{cat:'economy'}),
    ]},
 ];
+// The builds list only what you build, train and research. Lobby picks and "capture points" orders are left out:
+// the commander goes in the build notes, and starting squads named in them are remembered (so reinforcing them is recognised).
+for (const b of PRESETS) {
+  const acts = b.steps.filter(st => st.cat === 'action');
+  if (!acts.length) continue;
+  b.starting = acts.map(st => st.text);
+  const cmd = acts.find(st => /commander/i.test(st.text));
+  if (cmd && !/commander:/i.test(b.notes || '')) b.notes = `Commander: ${cmd.text.replace(/^(select|pick)\s+/i, '').replace(/\s+as (your )?commander.*$/i, '')} (pick in the lobby).` + (b.notes ? '\n\n' + b.notes : '');
+  b.steps = b.steps.filter(st => st.cat !== 'action');
+}
 
 /* ============ storage ============ */
 const LS = {builds:'dowbo.builds.v1', settings:'dowbo.settings.v1', active:'dowbo.active.v1'};
@@ -1504,6 +1514,7 @@ function settleSpend(hint) {
 function ownedUnits() {
   const b = curBuild(), tab = REINFORCE[b?.faction]; if (!tab) return [];
   const count = {}; for (const n of coach.owned) count[n] = 1;
+  for (const t of b.starting || []) { const p = priceFor(t, b.faction); if (p && tab[p.name]) count[p.name] = (count[p.name] || 0) + 1; }   // squads you start with
   b.steps.forEach((st, k) => { if (k < coach.idx || coach.extra.has(k) || (k < 5 && !hasCost(st))) { const p = priceFor(st.text, b.faction); if (p && tab[p.name]) count[p.name] = (count[p.name] || 0) + 1; } });
   const kind = n => PRICES[b.faction].find(it => it.name === n)?.kind;
   // how many models could be missing at once: one commander; for squads, a full squad per squad you have (at least two squads' worth)
