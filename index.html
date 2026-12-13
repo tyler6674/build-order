@@ -141,6 +141,7 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
     <button class="btn" id="btnReset">⟲ Reset</button>
     <span id="modeBadge" class="badge">Timer only</span>
     <label class="toggle"><input type="checkbox" id="optVoice"> 🔊 Voice</label>
+    <select id="optTick" title="How steps are ticked off when you spend"><option value="order">Tick: next step in order</option><option value="price">Tick: match by price</option></select>
     <button class="btn ghost" id="btnCompact" title="Minimal view for a small window on a second monitor">⇲ Compact</button>
   </div>
   <div class="card setup-warn" id="setupWarn" hidden>
@@ -210,7 +211,7 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
       </div>
       <div class="field-pick" id="fieldPick"></div>
       <canvas id="calCanvas" width="1280" height="720"></canvas>
-      <p class="muted" style="margin:8px 0 0">Pick a field above, then click-and-drag a tight box around <b>only the digits</b> (e.g. the requisition number at the top of the screen). Boxes are saved automatically and scale with resolution.<br><b>Selection panel:</b> the coach also looks at the panel at the bottom right when you buy something. If the Build Menu was open it was a building; if a squad or a building was selected it wasn't. That stops reinforcements ticking buildings. It uses the dashed box on its own; to check it, select a squad or open the Build Menu and watch its reading on the right. If it says "nothing recognised", pick "Selection panel" above and draw a box over the whole panel (select a squad first: that's when it's tallest).</p>
+      <p class="muted" style="margin:8px 0 0">Pick a field above, then click-and-drag a tight box around <b>only the digits</b> (e.g. the requisition number at the top of the screen). Boxes are saved automatically and scale with resolution.<br><b>Selection panel</b> (used with "Tick: match by price" on the Coach tab): the coach also looks at the panel at the bottom right when you buy something. If the Build Menu was open it was a building; if a squad or a building was selected it wasn't. That stops reinforcements ticking buildings. It uses the dashed box on its own; to check it, select a squad or open the Build Menu and watch its reading on the right. If it says "nothing recognised", pick "Selection panel" above and draw a box over the whole panel (select a squad first: that's when it's tallest).</p>
     </div>
     <div class="coach-side">
       <div class="card">
@@ -261,7 +262,8 @@ video#capVideo{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:0;poi
       <li>Run the game in <b>Windowed</b> or <b>Borderless/Fullscreen-windowed</b> mode. Exclusive fullscreen often shows a black screen to any capture tool.</li>
       <li>Best with two monitors: game on one, this page on the other. With <b>Voice</b> on you can play on one screen and just listen.</li>
       <li>Keyboard shortcuts only work while this page has focus: <code>Space</code>/<code>→</code> next, <code>←</code> back, <code>S</code> start/pause, <code>R</code> reset.</li>
-      <li><b>Selection panel:</b> when you buy something, the coach reads the panel at the bottom right from just before and after. Build Menu open → it was a building. A squad or building selected → it wasn't a building, and with a squad selected a matching drop is taken as reinforcing that squad. The log shows what it saw (🖱). If it can't make the panel out, it goes by Requisition and Power alone.</li>
+      <li><b>How steps tick off</b> (the menu next to Voice on the Coach tab): <b>Next step in order</b> (default) ticks the next step in your list whenever you spend at least half of what it costs; anything smaller (reinforcing, wargear) is ignored. Best when you follow the build in order. <b>Match by price</b> works out which step you bought from its exact cost, in any order, and uses the selection panel to tell buildings from reinforcing.</li>
+      <li><b>Selection panel</b> (with Match by price): when you buy something, the coach reads the panel at the bottom right from just before and after. Build Menu open → it was a building. A squad or building selected → it wasn't a building, and with a squad selected a matching drop is taken as reinforcing that squad. The log shows what it saw (🖱). If it can't make the panel out, it goes by Requisition and Power alone.</li>
       <li>Reinforcing: the coach knows what one model costs for each squad you have (e.g. 60 for an Intercessor), so a drop of exactly N models (3 Intercessors = 180) is logged as 🩹 reinforcing and doesn't tick a building. A reinforce that happens to cost the same as the next step can still fool it: use Undo or click the right step in the list.</li>
       <li><b>Prices fill in by themselves.</b> The coach has a Dawn of War IV price list for Space Marines, Orks, Necrons and Adeptus Mechanicus (about 350 items). Write a step like "Train Intercessor Squad" or "Build an Armoury" and the price is looked up from the name, so pasted and imported builds track too. Type a cost in the editor only to override it. Make sure the build's faction is set right.</li>
       <li><b>Necrons</b> only have Dominion, so there's just one box to set. <b>Adeptus Mechanicus</b> units get cheaper as Noosphere rises, and Necron prices drop as you hold Power Nodes; the coach allows for both.</li>
@@ -1108,7 +1110,7 @@ SOURCE: https://www.noobfeed.com/articles/warhammer-40k-dawn-of-war-4-adeptus-me
 const LS = {builds:'dowbo.builds.v1', settings:'dowbo.settings.v1', active:'dowbo.active.v1'};
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn('Could not save', e); if (!store.warned) { store.warned = true; setTimeout(() => toast('⚠ This browser blocked saving. Export your builds to keep them.'), 0); } } };
-const DEFAULTS = {regions:{}, invert:true, threshold:'auto', scale:3, interval:600, spendThreshold:20, lead:3, autoStart:true, voice:true, afford:true, timerAutoAdvance:true, chime:true};
+const DEFAULTS = {regions:{}, invert:true, threshold:'auto', scale:3, interval:600, spendThreshold:20, lead:3, autoStart:true, voice:true, afford:true, timerAutoAdvance:true, chime:true, tickMode:'order'};
 let customBuilds = load(LS.builds, []);
 let settings = Object.assign(structuredClone(DEFAULTS), load(LS.settings, {}));
 if (settings.spendThreshold === 30) settings.spendThreshold = 20;   // old default
@@ -1234,7 +1236,7 @@ $('#copyLog').onclick = async () => {
   const info = [
     `Build: ${b?.name} · step ${coach.idx + 1}/${b?.steps.length} · early: [${[...coach.extra].map(k => k + 1)}] · timer ${fmt(elapsed())}`,
     ...['req', 'power'].map(k => `${k}: value=${JSON.stringify(ocr.value[k] ?? null)} raw="${ocr.raw[k] ?? ''}" box=${settings.regions[k] ? 'yes' : 'no'} lastRead=${ocr.lastOk[k] ? ((now - ocr.lastOk[k]) / 1000).toFixed(0) + 's ago' : 'never'} lastChange=${ocr.changedAt[k] ? ((now - ocr.changedAt[k]) / 1000).toFixed(0) + 's ago' : 'never'} income/s=${(ocr.rate[k] ?? 0).toFixed(1)}`),
-    `live: req=${reading('req')} power=${reading('power')} · spend threshold ${settings.spendThreshold} · read every ${settings.interval}ms`,
+    `live: req=${reading('req')} power=${reading('power')} · spend threshold ${settings.spendThreshold} · read every ${settings.interval}ms · ticking: ${settings.tickMode === 'price' ? 'by price' : 'in order'}`,
     `selection panel: ${settings.regions.panel ? 'your box' : 'automatic box'} · reader ${pnl.worker ? 'ready' : 'off'} · last purchase showed: ${panelText(pnl.last)}`,
     '--- log (newest first) ---',
     ...[...document.querySelectorAll('#log div')].map(d => d.textContent),
@@ -1246,6 +1248,8 @@ $('#copyLog').onclick = async () => {
 };
 $('#btnCompact').onclick = () => document.body.classList.toggle('compact');
 $('#optVoice').checked = settings.voice;
+$('#optTick').value = settings.tickMode;
+$('#optTick').onchange = e => { settings.tickMode = e.target.value; saveSettings(); log(settings.tickMode === 'price' ? '⚙ Ticking by price: the coach works out which step you bought from what it cost, in any order' : '⚙ Ticking in order: each purchase ticks the next step if you spent at least half of its cost'); };
 $('#optVoice').onchange = e => { settings.voice = e.target.checked; saveSettings(); if (!settings.voice) speechSynthesis.cancel(); };
 
 document.addEventListener('keydown', e => {
@@ -1433,6 +1437,7 @@ function settleSpend(hint) {
   const allowed = k => !(hint?.notBuilt && isBuilt(b.steps[k]));   // no Build Menu on screen: it wasn't a building
   const cands = []; for (let k = coach.idx; k < b.steps.length && cands.length < 5; k++) if (open(k) && hasCost(b.steps[k]) && b.steps[k].advance !== 'manual' && allowed(k)) cands.push(k);
   const live = {req: reading('req'), power: usesPower() && reading('power'), powerSure: usesPower() && reading('power')};   // Power is being read: something that costs Power can't have been bought if Power didn't drop
+  if (settings.tickMode !== 'price') return inOrderSpend(b, drops, desc, live);
   const hits = [];
   let rem = {...drops};
   let onlyBuilt = false;   // Build Menu open: if a building fits, it was a building
@@ -1569,6 +1574,35 @@ function catchUp(b, desc) {
   for (const t of missed) log(`⏭ Counted as done: <b>${esc(t)}</b> (you've bought what comes after it; click it in the list if you still need it)`);
   for (let j = coach.idx; j < i; j++) if (!coach.extra.has(j) && !coach.tickedAt.has(j)) coach.tickedAt.set(j, {at: performance.now(), how: 'spend'});
   goTo(i, `bought for ${desc}`);
+}
+// "In order" (how the coach first worked): a purchase ticks the NEXT step in your list if you spent at least half of what it costs.
+// Predictable when you follow the build in order. A purchase too small for the next step (reinforcing, wargear…) is ignored.
+function inOrderSpend(b, drops, desc, live) {
+  const R = live.req ? drops.req || 0 : 0, P = live.power ? drops.power || 0 : 0;
+  const cost = st => { const c = costOf(st); return {req: live.req ? c.req : 0, power: live.power ? c.power : 0}; };   // only what's being read can be checked
+  const next = from => { for (let k = from; k < b.steps.length; k++) { const st = b.steps[k]; if (coach.extra.has(k) || !hasCost(st)) continue; return st.advance === 'manual' ? -1 : k; } return -1; };
+  const base = st => st.text.replace(/#?\d+|second|third|fourth|another|more/gi, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const hits = []; let remR = R, remP = P, k = next(coach.idx);
+  while (k >= 0 && hits.length < 4) {
+    const st = b.steps[k], c = cost(st), first = !hits.length;
+    if (!c.req && !c.power) { if (!first) break; }   // costs only something that isn't being read: any purchase counts
+    else {
+      const need = first ? 0.5 : 0.85;   // the next step: at least half its cost. More steps from one purchase only if the money really covers them
+      if (c.req && remR < c.req * need) break;
+      if (c.power && remP < c.power * need) break;
+    }
+    if (!first && hits.length >= 2 && base(b.steps[hits[hits.length - 1]]) !== base(st)) break;   // 3+ at once only for repeats (3 Gretchin…)
+    hits.push(k); remR -= c.req; remP -= c.power;
+    if (remR < minDrop('req') && remP < 8) break;
+    k = next(k + 1);
+  }
+  if (!hits.length) {
+    const st = k >= 0 ? b.steps[k] : null;
+    log(st ? `…${desc} is less than half of <b>${esc(st.text)}</b> (reinforcing or wargear?), list unchanged` : `…${desc}: the next step is ticked by hand, list unchanged`);
+    return;
+  }
+  coach.lastSpend = {at: performance.now(), drops, idx: coach.idx, extra: new Set(coach.extra), label: hits.map(h => b.steps[h].text).join(' + ') + ` (${desc})`};
+  for (const h of hits) tickStep(h, `bought for ${desc}`, 'spend');
 }
 function legacySpend(b, drops, desc) {   // builds without costs: any purchase completes the next step
   let j = coach.idx;
